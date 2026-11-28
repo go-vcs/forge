@@ -114,14 +114,12 @@ func (s *Store) enabledUserID(ctx context.Context, login string) (int64, error) 
 // GetRepoAccess reads the collaborators (enabled users only) and the protected
 // refs of owner/repo. A repository with no row yields empty lists.
 func (s *Store) GetRepoAccess(ctx context.Context, owner, repo string) (RepoAccess, error) {
-	if err := ValidLogin(owner); err != nil {
-		return RepoAccess{}, err
-	}
 	if err := ValidRepoName(repo); err != nil {
 		return RepoAccess{}, err
 	}
 	a := RepoAccess{Owner: owner, Repo: repo}
 	var err error
+	// enabledUserID refuses a login that is not one.
 	if _, err = s.enabledUserID(ctx, owner); errors.Is(err, ErrNotFound) {
 		a.OwnerDisabled = true // unknown or disabled: no push either way
 	} else if err != nil {
