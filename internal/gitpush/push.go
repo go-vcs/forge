@@ -254,16 +254,16 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, obj Objects, acc sto
 		in, err := obj.Receive(ctx, pack, PackLimits{MaxBytes: lim.MaxPackBytes, MaxObjects: lim.MaxObjects})
 		if err != nil {
 			var rf *Refused
-			if !errors.As(err, &rf) {
-				return nil, fmt.Errorf("receiving pack: %w", err)
-			}
-			rep.UnpackErr = rf.Msg
-			for i := range d.why {
-				if d.allowed(i) {
-					d.why[i] = "unpacker error"
+			if errors.As(err, &rf) {
+				rep.UnpackErr = rf.Msg
+				for i := range d.why {
+					if d.allowed(i) {
+						d.why[i] = "unpacker error"
+					}
 				}
+				return finish(), nil
 			}
-			return finish(), nil
+			return nil, fmt.Errorf("receiving pack: %w", err)
 		}
 		defer in.Abort()
 		inc = in
