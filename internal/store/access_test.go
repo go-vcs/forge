@@ -88,7 +88,10 @@ func TestRepoAccessRefusals(t *testing.T) {
 	if err := s.SetCollaborator(ctx, "alice", "r", "alice", true); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("owner as collaborator = %v", err)
 	}
-	if err := s.SetCollaborator(ctx, "alice", "../x", "alice", true); !errors.Is(err, store.ErrInvalid) {
+	if _, err := s.CreateUser(ctx, "bob", "Bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCollaborator(ctx, "alice", "../x", "bob", true); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("bad repo = %v", err)
 	}
 	for _, p := range []string{"", "main", "refs/", "refs/heads/*x", "refs/*/x", "refs/heads/a b", "refs/heads/../x",
@@ -107,5 +110,73 @@ func TestRepoAccessRefusals(t *testing.T) {
 	}
 	if err := s.SetRefProtection(ctx, "alice", "r", "refs/heads/over", true); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("past the bound = %v", err)
+	}
+}
+
+func TestRepoAccessMoreRefusals(t *testing.T) {
+	ctx := t.Context()
+	s := open(t)
+	if _, err := s.CreateUser(ctx, "alice", "Alice"); err != nil {
+		t.Fatal(err)
+	}
+	// what only the dots, the "@{" and the trailing "." of a pattern refuse
+	for _, p := range []string{"refs/heads/a..b", "refs/heads/a@{b", "refs/heads/x."} {
+		if err := s.SetRefProtection(ctx, "alice", "r", p, true); !errors.Is(err, store.ErrInvalid) {
+			t.Errorf("pattern %q = %v", p, err)
+		}
+	}
+	if err := s.SetRefProtection(ctx, "alice", "../x", "refs/heads/a", true); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("bad repo = %v", err)
+	}
+	if err := s.SetRefProtection(ctx, "ghost", "r", "refs/heads/a", true); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("unknown owner = %v", err)
+	}
+	if err := s.SetCollaborator(ctx, "Bad Owner", "r", "alice", true); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("malformed owner = %v", err)
+	}
+	if (store.RepoAccess{}).MayPush("") {
+		t.Error("an empty login may push to a repository with an empty owner")
+	}
+	if _, err := s.GetRepoAccess(ctx, "alice", "../x"); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("bad repo = %v", err)
+	}
+}
+
+func TestRepoAccessCollaboratorBound(t *testing.T) {
+	ctx := t.Context()
+	s := open(t)
+	if _, err := s.CreateUser(ctx, "alice", "Alice"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range store.MaxRepoAccessRows + 1 {
+		login := "u" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		if _, err := s.CreateUser(ctx, login, login); err != nil {
+			t.Fatal(err)
+		}
+		err := s.SetCollaborator(ctx, "alice", "r", login, true)
+		if i < store.MaxRepoAccessRows && err != nil {
+			t.Fatal(i, err)
+		}
+		if i == store.MaxRepoAccessRows && !errors.Is(err, store.ErrInvalid) {
+			t.Fatalf("past the bound = %v", err)
+		}
+	}
+}
+
+func TestRepoAccessOnAClosedStore(t *testing.T) {
+	ctx := t.Context()
+	s := open(t)
+	if _, err := s.CreateUser(ctx, "alice", "Alice"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := s.GetRepoAccess(ctx, "alice", "r"); err == nil {
+		t.Error("GetRepoAccess on a closed store succeeded")
+	}
+	if err := s.SetCollaborator(ctx, "alice", "r", "bob", true); err == nil {
+		t.Error("SetCollaborator on a closed store succeeded")
+	}
+	if err := s.SetRefProtection(ctx, "alice", "r", "refs/heads/a", true); err == nil {
+		t.Error("SetRefProtection on a closed store succeeded")
 	}
 }

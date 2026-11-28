@@ -155,6 +155,12 @@ func TestWorkflow(t *testing.T) {
 		{[]string{"identities", "unbind", "https://idp.example", "sub-1"}, "unbound"},
 		{[]string{"users", "disable", "bob"}, "disabled bob"},
 		{[]string{"credentials", "list"}, "aaguid=" + attest.FormatAAGUID(r.auth.AAGUID)},
+		{[]string{"users", "create", "carol"}, "created carol"},
+		{[]string{"repo", "add-collaborator", "alice/r", "carol"}, "alice/r: collaborator carol member=true"},
+		{[]string{"repo", "protect", "alice/r", "refs/heads/main"}, "alice/r: refs/heads/main protected=true"},
+		{[]string{"repo", "access", "alice/r"}, "collaborator carol\nprotected refs/heads/main\n"},
+		{[]string{"repo", "remove-collaborator", "alice/r", "carol"}, "member=false"},
+		{[]string{"repo", "unprotect", "alice/r", "refs/heads/main"}, "protected=false"},
 	} {
 		out, err := r.admin(step.args...)
 		if err != nil {
@@ -201,6 +207,11 @@ func TestRefusals(t *testing.T) {
 		{"enrol needs a name", []string{"enrol", "--socket", r.sock, "--rp-id", rpID}, "--name is required"},
 		{"enrol needs a socket", []string{"enrol", "--rp-id", rpID, "--name", "x"}, "--socket is required"},
 		{"enrol over a missing socket", []string{"enrol", "--socket", "/nonexistent/s", "--rp-id", rpID, "--name", "x"}, ""},
+		{"access without a slash", []string{"--server", r.addr, "--ca-file", r.caFile, "--rp-id", rpID, "--credential-id", id, "repo", "access", "alice"}, "want <owner>/<name>"},
+		{"access without an owner", []string{"--server", r.addr, "--ca-file", r.caFile, "--rp-id", rpID, "--credential-id", id, "repo", "access", "/r"}, "want <owner>/<name>"},
+		{"access without a name", []string{"--server", r.addr, "--ca-file", r.caFile, "--rp-id", rpID, "--credential-id", id, "repo", "access", "alice/"}, "want <owner>/<name>"},
+		{"collaborator without a slash", []string{"--server", r.addr, "--ca-file", r.caFile, "--rp-id", rpID, "--credential-id", id, "repo", "add-collaborator", "alice", "bob"}, "want <owner>/<name>"},
+		{"protect without a slash", []string{"--server", r.addr, "--ca-file", r.caFile, "--rp-id", rpID, "--credential-id", id, "repo", "protect", "alice", "refs/heads/main"}, "want <owner>/<name>"},
 		{"wrong arity", []string{"identities", "bind", "only-one"}, "accepts 3 arg"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

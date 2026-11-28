@@ -76,6 +76,18 @@ func (f *faultyForge) BindIdentity(context.Context, *adminv1.BindIdentityRequest
 	return nil, boom("bind")
 }
 
+func (f *faultyForge) GetRepoAccess(context.Context, *adminv1.GetRepoAccessRequest) (*adminv1.GetRepoAccessResponse, error) {
+	return nil, boom("repoaccess")
+}
+
+func (f *faultyForge) SetCollaborator(context.Context, *adminv1.SetCollaboratorRequest) (*adminv1.SetCollaboratorResponse, error) {
+	return nil, boom("collab")
+}
+
+func (f *faultyForge) SetRefProtection(context.Context, *adminv1.SetRefProtectionRequest) (*adminv1.SetRefProtectionResponse, error) {
+	return nil, boom("protect")
+}
+
 func (f *faultyForge) ListIdentities(context.Context, *adminv1.ListIdentitiesRequest) (*adminv1.ListIdentitiesResponse, error) {
 	return nil, boom("listids")
 }
@@ -156,6 +168,11 @@ func TestServerFailuresAreReportedNotPrinted(t *testing.T) {
 		{[]string{"identities", "bind", "iss", "sub", "alice"}, "boom-bind"},
 		{[]string{"identities", "list"}, "boom-listids"},
 		{[]string{"identities", "unbind", "iss", "sub"}, "boom-unbind"},
+		{[]string{"repo", "access", "alice/r"}, "boom-repoaccess"},
+		{[]string{"repo", "add-collaborator", "alice/r", "bob"}, "boom-collab"},
+		{[]string{"repo", "remove-collaborator", "alice/r", "bob"}, "boom-collab"},
+		{[]string{"repo", "protect", "alice/r", "refs/heads/main"}, "boom-protect"},
+		{[]string{"repo", "unprotect", "alice/r", "refs/heads/main"}, "boom-protect"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			out, err := r.run(t, tc.args...)
