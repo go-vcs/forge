@@ -114,38 +114,42 @@ func (s *Store) GetRepoAccess(ctx context.Context, owner, repo string) (RepoAcce
 		return RepoAccess{}, err
 	}
 	a := RepoAccess{Owner: owner, Repo: repo}
-	rows, err := s.db.QueryContext(ctx, `SELECT u.login FROM collaborators c JOIN users u ON u.id = c.user_id
+	var err error
+	a.Collaborators, err = s.column(ctx, `SELECT u.login FROM collaborators c JOIN users u ON u.id = c.user_id
 		WHERE c.owner = ? AND c.repo = ? AND u.disabled_at IS NULL ORDER BY u.login LIMIT ?`, owner, repo, MaxList)
 	if err != nil {
 		return RepoAccess{}, err
 	}
-	for rows.Next() {
-		var l string
-		if err := rows.Scan(&l); err != nil {
-			rows.Close()
-			return RepoAccess{}, err
-		}
-		a.Collaborators = append(a.Collaborators, l)
-	}
-	if err := rows.Close(); err != nil {
-		return RepoAccess{}, err
-	}
-	if err := rows.Err(); err != nil {
-		return RepoAccess{}, err
-	}
-	rows, err = s.db.QueryContext(ctx, `SELECT pattern FROM protected_refs WHERE owner = ? AND repo = ? ORDER BY pattern LIMIT ?`, owner, repo, MaxList)
+	a.ProtectedRefs, err = s.column(ctx, `SELECT pattern FROM protected_refs WHERE owner = ? AND repo = ? ORDER BY pattern LIMIT ?`, owner, repo, MaxList)
 	if err != nil {
 		return RepoAccess{}, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			return RepoAccess{}, err
-		}
-		a.ProtectedRefs = append(a.ProtectedRefs, p)
+	return a, nil
+}
+
+// column runs a query that selects one text column and returns its values. The
+// scan, iteration and close failures are joined rather than branched on, so
+// there is one failure path, the one a test can reach.
+func (s *Store) column(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
-	return a, rows.Err()
+	var out []string
+	var failed error
+	for rows.Next() {
+		var v string
+		failed = errors.Join(failed, rows.Scan(&v))
+		out = append(out, v)
+	}
+	return out, errors.Join(failed, rows.Err(), rows.Close())
+}
+
+// count runs a query that selects one integer.
+func (s *Store) count(ctx context.Context, query string, args ...any) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(&n)
+	return n, err
 }
 
 // MaxRepoAccessRows bounds the collaborators and the protected patterns of one
@@ -172,8 +176,8 @@ func (s *Store) SetCollaborator(ctx context.Context, owner, repo, login string, 
 		_, err := s.db.ExecContext(ctx, `DELETE FROM collaborators WHERE owner = ? AND repo = ? AND user_id = ?`, owner, repo, uid)
 		return err
 	}
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM collaborators WHERE owner = ? AND repo = ?`, owner, repo).Scan(&n); err != nil {
+	n, err := s.count(ctx, `SELECT count(*) FROM collaborators WHERE owner = ? AND repo = ?`, owner, repo)
+	if err != nil {
 		return err
 	}
 	if n >= MaxRepoAccessRows {
@@ -198,13 +202,13 @@ func (s *Store) SetRefProtection(ctx context.Context, owner, repo, pattern strin
 		_, err := s.db.ExecContext(ctx, `DELETE FROM protected_refs WHERE owner = ? AND repo = ? AND pattern = ?`, owner, repo, pattern)
 		return err
 	}
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM protected_refs WHERE owner = ? AND repo = ?`, owner, repo).Scan(&n); err != nil {
+	n, err := s.count(ctx, `SELECT count(*) FROM protected_refs WHERE owner = ? AND repo = ?`, owner, repo)
+	if err != nil {
 		return err
 	}
 	if n >= MaxRepoAccessRows {
 		return fmt.Errorf("%w: at most %d protected patterns", ErrInvalid, MaxRepoAccessRows)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO protected_refs(owner, repo, pattern) VALUES (?,?,?)`, owner, repo, pattern)
+	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO protected_refs(owner, repo, pattern) VALUES (?,?,?)`, owner, repo, pattern)
 	return err
 }
