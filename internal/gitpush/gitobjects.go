@@ -103,7 +103,17 @@ var (
 	osMkdir    = os.Mkdir
 	osMkdirAll = os.MkdirAll
 	osReadDir  = os.ReadDir
+
+	createPackFile = func(name string) (packFile, error) { return os.Create(name) }
 )
+
+// packFile is the file the pack is received into.
+type packFile interface {
+	io.ReadWriteSeeker
+	io.Closer
+	Truncate(size int64) error
+	Name() string
+}
 
 func (g *GitObjects) git() string {
 	if g.Git != "" {
@@ -296,7 +306,7 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 
 	// The pack is read once from the client into a file, and walked as it comes,
 	// so what it would inflate to is refused before git builds a byte of it.
-	file, err := os.Create(filepath.Join(q, "received.pack"))
+	file, err := createPackFile(filepath.Join(q, "received.pack"))
 	if err != nil {
 		return nil, err
 	}
@@ -362,10 +372,6 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
-		}
-		var su *setupError
-		if errors.As(err, &su) {
-			return nil, err
 		}
 		// What git said names paths and objects of this server: the client learns
 		// only that the pack was refused.
