@@ -146,3 +146,22 @@ func TestGitPushOverSSH(t *testing.T) {
 		t.Fatal("bob's branch does not match")
 	}
 }
+
+func TestPushSessionsAreCapped(t *testing.T) {
+	r := newRig(t, func(s *Server) {
+		s.Sessions = &gitrepo.Limiter{Total: 16, PerKey: 1}
+		s.Push = gitpush.New(s.Repos, s.Auth.(*store.Store), gitpush.Limits{})
+	})
+	ka := r.user(t, "alice")
+	gittest.NewRepo(t, r.root, "alice", "proj", true)
+	a1, a2 := r.connect(t, ka), r.connect(t, ka)
+
+	finish := hold(t, a1, upload)
+	res := run(t, a2, "git-receive-pack 'alice/proj'", false, flush)
+	if res.status != 1 || !strings.Contains(res.errOut, "too many concurrent git sessions") {
+		t.Fatalf("a push over the per-account cap: %+v", res)
+	}
+	if err := finish(); err != nil {
+		t.Fatal(err)
+	}
+}
