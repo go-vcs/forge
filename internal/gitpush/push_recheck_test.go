@@ -176,8 +176,8 @@ func TestApplyUnderTheLock(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("got %v", err)
 		}
-		if acc.calls.Load() != 0 {
-			t.Error("the push went on to the lock after its context ended")
+		if acc.calls.Load() != 0 || strings.Contains(err.Error(), "waiting for the repository") {
+			t.Errorf("the push went on to the lock after its context ended: %v", err)
 		}
 		if f.committed {
 			t.Error("committed after the context ended")

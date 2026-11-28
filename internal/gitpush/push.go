@@ -434,7 +434,7 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, login string, obj Ob
 	// stays refused.
 	unlock, err := p.locks.Lock(ctx, n.String())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("waiting for the repository: %w", err)
 	}
 	defer unlock()
 	acc, err = p.Access.GetRepoAccess(ctx, n.Owner, n.Repo)
