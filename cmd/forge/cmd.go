@@ -402,7 +402,7 @@ func newSSHServer(c serveConfig, st *store.Store, log *slog.Logger) (*gitssh.Ser
 		a, err := st.GetRepoAccess(context.Background(), n.Owner, n.Repo)
 		return err == nil && a.MayPush(login)
 	}
-	return &gitssh.Server{
+	srv := &gitssh.Server{
 		Auth:  st,
 		Repos: repos,
 		Push: gitpush.New(repos, st, gitpush.Limits{
@@ -412,5 +412,7 @@ func newSSHServer(c serveConfig, st *store.Store, log *slog.Logger) (*gitssh.Ser
 		HostKey:        hostKey,
 		Log:            log,
 		RequestTimeout: c.gitTimeout,
-	}, nil
+	}
+	st.OnUserDisabled(srv.Disconnect) // a disabled account's live sessions end with it
+	return srv, nil
 }

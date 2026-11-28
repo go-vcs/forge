@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -59,6 +60,18 @@ const (
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+
+	mu         sync.Mutex
+	onDisabled []func(login string)
+}
+
+// OnUserDisabled registers f to be called, after the change is committed, with
+// the login of every user DisableUser disables: the git servers end that
+// account's live sessions with it.
+func (s *Store) OnUserDisabled(f func(login string)) {
+	s.mu.Lock()
+	s.onDisabled = append(s.onDisabled, f)
+	s.mu.Unlock()
 }
 
 // SchemaVersion is the number of the newest migration this program knows.
@@ -381,7 +394,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 
 // DisableUser disables an enabled user.
 func (s *Store) DisableUser(ctx context.Context, login string) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE users SET disabled_at = ? WHERE login = ? AND disabled_at IS NULL`, s.now().Unix(), login)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n != 1 {
@@ -394,6 +407,15 @@ func (s *Store) DisableUser(ctx context.Context, login string) error {
 		}
 		return err
 	})
+	if err == nil {
+		s.mu.Lock()
+		fs := append([]func(string){}, s.onDisabled...)
+		s.mu.Unlock()
+		for _, f := range fs {
+			f(login)
+		}
+	}
+	return err
 }
 
 // ---- identities ----

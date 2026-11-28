@@ -122,15 +122,15 @@ func TestReceiveRefusesAndLeavesNothing(t *testing.T) {
 		lim  PackLimits
 		want string
 	}{
-		{"truncated mid-object", good[:len(good)/2], PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "pack rejected"},
-		{"truncated before the trailer", good[:len(good)-5], PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "pack rejected"},
+		{"truncated mid-object", good[:len(good)/2], PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "bad zlib stream"},
+		{"truncated before the trailer", good[:len(good)-5], PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "pack truncated"},
 		{"truncated header", good[:7], PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "truncated before its header"},
 		{"empty", nil, PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "truncated before its header"},
 		{"not a pack", []byte("hello, this is not a pack at all"), PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "no pack follows"},
 		{"bad version", hdr(9, 1), PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "unsupported pack version 9"},
 		{"too many objects", hdr(2, 5000), PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "5000 objects, the limit is 1000"},
 		{"too many bytes", good, PackLimits{MaxBytes: int64(len(good) - 1), MaxObjects: 1000}, "byte limit"},
-		{"corrupt body", append(append([]byte{}, good[:20]...), bytes.Repeat([]byte{0xff}, len(good)-20)...), PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "pack rejected"},
+		{"corrupt body", append(append([]byte{}, good[:20]...), bytes.Repeat([]byte{0xff}, len(good)-20)...), PackLimits{MaxBytes: 1 << 20, MaxObjects: 1000}, "malformed pack"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -237,6 +237,12 @@ func TestConnectivityRefusesAMissingParent(t *testing.T) {
 	// a pack with only the tip: its parent mid is neither in the pack nor in the repository
 	only := gitRaw(t, f.work, tip+"\n", "pack-objects", "--stdout", "-q")
 	g := &GitObjects{Dir: f.bare, UnpackLimit: 1000}
+	// Without fsck the pack is stored and the connectivity check refuses it; with
+	// it (the default), git's strict unpack already refuses the broken link.
+	if _, err := (&GitObjects{Dir: f.bare, UnpackLimit: 1000}).Receive(t.Context(), bytes.NewReader(only), PackLimits{MaxBytes: 1 << 20, MaxObjects: 100}); err == nil {
+		t.Error("strict receive stored a commit whose parent is missing")
+	}
+	g.SkipFsck = true
 	in, err := g.Receive(t.Context(), bytes.NewReader(only), PackLimits{MaxBytes: 1 << 20, MaxObjects: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -330,8 +336,8 @@ func TestConcurrentPushesToOneRef(t *testing.T) {
 		tips[i] = f.commit(t, "c"+string(rune('a'+i)))
 		packs[i] = f.pack(t, tips[i], f.base)
 	}
-	p := &Pusher{}
 	acc := store.RepoAccess{Owner: "alice"}
+	p := &Pusher{Access: fakeAccess{acc: acc}}
 	name := gitrepo.Name{Owner: "alice", Repo: "r"}
 	var wg sync.WaitGroup
 	reps := make([]*Report, n)
@@ -342,7 +348,7 @@ func TestConcurrentPushesToOneRef(t *testing.T) {
 			defer wg.Done()
 			g := &GitObjects{Dir: f.bare}
 			req := &Request{Commands: []Command{{Ref: "refs/heads/main", Old: f.base, New: tips[i]}}, WantsPack: true}
-			reps[i], errs[i] = p.apply(t.Context(), name, g, acc, "refs/heads/main", req, bytes.NewReader(packs[i]), Limits{}.withDefaults())
+			reps[i], errs[i] = p.apply(t.Context(), name, "alice", g, acc, "refs/heads/main", nil, req, bytes.NewReader(packs[i]), Limits{}.withDefaults())
 		}()
 	}
 	wg.Wait()

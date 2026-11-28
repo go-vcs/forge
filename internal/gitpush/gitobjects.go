@@ -5,17 +5,21 @@
 package gitpush
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,17 +35,59 @@ type GitObjects struct {
 	// UnpackLimit is the object count under which a pack is unpacked to loose
 	// objects instead of kept as a pack (git's receive.unpackLimit; 0 is 100).
 	UnpackLimit uint32
-	// Strict makes git check every object it ingests (git's receive.fsckObjects).
-	Strict bool
-	// StaleAfter is the age after which a quarantine left by a crashed push is
-	// removed (0 is one hour).
+	// SkipFsck turns off the check git runs on every object it ingests (git's
+	// receive.fsckObjects, here on by default): a tree entry named ".git", a
+	// ".gitmodules" that is a symlink or holds a hostile URL or path, a malformed
+	// commit are refused instead of stored for a client to be hurt by.
+	SkipFsck bool
+	// StaleAfter is the age after which a quarantine left by a CRASHED push is
+	// removed (0 is one hour). A quarantine of a push this process still serves
+	// is never removed, however old.
 	StaleAfter time.Duration
+	// PackTimeout bounds one git process that builds objects (0: 10 minutes).
+	PackTimeout time.Duration
+	// Log receives what git said about a refused pack: the client is told only
+	// that it was refused (nil: slog.Default()).
+	Log *slog.Logger
 }
 
 const (
 	incomingPrefix = "incoming-"
 	maxStderr      = 4 << 10
 )
+
+// live holds the quarantines of the pushes this process is serving. One process
+// owns a repositories root (the push locks are in-process too), so the sweep
+// of a crashed push's leftovers asks this set, not the clock, whether a
+// directory is in use.
+var live = struct {
+	sync.Mutex
+	dirs map[string]struct{}
+}{dirs: map[string]struct{}{}}
+
+func setLive(dir string, on bool) {
+	live.Lock()
+	defer live.Unlock()
+	if on {
+		live.dirs[dir] = struct{}{}
+	} else {
+		delete(live.dirs, dir)
+	}
+}
+
+func isLive(dir string) bool {
+	live.Lock()
+	defer live.Unlock()
+	_, ok := live.dirs[dir]
+	return ok
+}
+
+func (g *GitObjects) log() *slog.Logger {
+	if g.Log != nil {
+		return g.Log
+	}
+	return slog.Default()
+}
 
 var _ Objects = (*GitObjects)(nil)
 
@@ -95,7 +141,9 @@ func (g *GitObjects) run(ctx context.Context, extraEnv []string, stdin io.Reader
 	var eb limitedBuf
 	c.Stderr = &eb
 	c.WaitDelay = 5 * time.Second
-	if stdin != nil {
+	if f, ok := stdin.(*os.File); ok {
+		c.Stdin = f // a real file: nothing to pump, nothing to abandon
+	} else if stdin != nil {
 		// exec's own stdin copier would block Wait for as long as stdin does,
 		// WaitDelay or not (it forces the pipes shut, then still waits for the
 		// copier, which sits in a Read of a stalled client). We own the pipe
@@ -170,8 +218,12 @@ func (g *GitObjects) sweep() {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), incomingPrefix) {
 			continue
 		}
+		dir := filepath.Join(g.Dir, "objects", e.Name())
+		if isLive(dir) {
+			continue
+		}
 		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > age {
-			os.RemoveAll(filepath.Join(g.Dir, "objects", e.Name()))
+			os.RemoveAll(dir)
 		}
 	}
 }
@@ -224,6 +276,7 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if err != nil {
 		return nil, err
 	}
+	setLive(q, true)
 	in := &incoming{g: g, dir: q}
 	ok := false
 	defer func() {
@@ -234,8 +287,51 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if err := osMkdir(filepath.Join(q, "pack"), 0o755); err != nil {
 		return nil, err
 	}
-	cr := &countingReader{r: pack, left: lim.MaxBytes - int64(len(hdr))}
-	src := io.MultiReader(bytes.NewReader(hdr[:]), cr)
+	if lim.MaxObjectBytes <= 0 {
+		lim.MaxObjectBytes = DefaultMaxObjectBytes
+	}
+	if lim.MaxInflatedBytes <= 0 {
+		lim.MaxInflatedBytes = DefaultMaxInflatedBytes
+	}
+
+	// The pack is read once from the client into a file, and walked as it comes,
+	// so what it would inflate to is refused before git builds a byte of it.
+	file, err := os.Create(filepath.Join(q, "received.pack"))
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	cr := &countingReader{r: &ctxReader{ctx: ctx, r: pack}, left: lim.MaxBytes - int64(len(hdr))}
+	if _, err := file.Write(hdr[:]); err != nil {
+		return nil, err
+	}
+	tee := &teeCount{r: cr, w: file}
+	br := bufio.NewReaderSize(tee, 32<<10)
+	serr := scanPack(br, n, lim)
+	if cr.over {
+		return nil, &Refused{Msg: fmt.Sprintf("pack exceeds the %d byte limit", lim.MaxBytes)}
+	}
+	if tee.err != nil {
+		return nil, tee.err // the disk failed: ours, not the client's
+	}
+	if serr != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var rf *Refused
+		if errors.As(serr, &rf) {
+			return nil, serr
+		}
+		return nil, &Refused{Msg: "pack truncated or unreadable"}
+	}
+	// bufio may have read past the trailer: keep the pack, not what follows it.
+	if err := file.Truncate(int64(len(hdr)) + tee.n - int64(br.Buffered())); err != nil {
+		return nil, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+
 	unpackLimit := g.UnpackLimit
 	if unpackLimit == 0 {
 		unpackLimit = 100
@@ -245,15 +341,24 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	case n < unpackLimit:
 		args = []string{"unpack-objects", "-q"}
 	default:
-		args = []string{"index-pack", "--stdin", "--fix-thin"}
+		args = []string{"index-pack", "--stdin", "--fix-thin", "--max-input-size=" + strconv.FormatInt(lim.MaxBytes, 10)}
 	}
-	if g.Strict {
+	if !g.SkipFsck {
 		args = append(args, "--strict")
 	}
-	se, err := g.run(ctx, g.quarantineEnv(q), src, io.Discard, args...)
-	if cr.over {
-		return nil, &Refused{Msg: fmt.Sprintf("pack exceeds the %d byte limit", lim.MaxBytes)}
+	// Bounds on what git may spend on a pack that passed the scan: no single
+	// allocation above twice the largest object, one delta thread, a small delta
+	// cache, and a wall-clock limit.
+	args = append([]string{"-c", "pack.threads=1", "-c", "core.deltaBaseCacheLimit=32m"}, args...)
+	env := append(g.quarantineEnv(q), "GIT_ALLOC_LIMIT="+strconv.FormatInt(2*lim.MaxObjectBytes, 10))
+	to := g.PackTimeout
+	if to <= 0 {
+		to = 10 * time.Minute
 	}
+	pctx, cancel := context.WithTimeout(ctx, to)
+	defer cancel()
+	se, err := g.run(pctx, env, file, io.Discard, args...)
+	os.Remove(file.Name())
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -262,10 +367,63 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 		if errors.As(err, &su) {
 			return nil, err
 		}
-		return nil, &Refused{Msg: "pack rejected: " + firstLine(se)}
+		// What git said names paths and objects of this server: the client learns
+		// only that the pack was refused.
+		g.log().Info("pack rejected", "repo", g.Dir, "git", firstLine(se))
+		return nil, &Refused{Msg: "pack rejected: invalid or unsafe objects"}
 	}
 	ok = true
 	return in, nil
+}
+
+// ctxReader gives up a blocked read when ctx ends (a client that stalls). The
+// abandoned read finishes into a private buffer when the source is closed.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	type res struct {
+		b   []byte
+		err error
+	}
+	ch := make(chan res, 1)
+	buf := make([]byte, len(p))
+	go func() {
+		n, err := c.r.Read(buf)
+		ch <- res{buf[:n], err}
+	}()
+	select {
+	case r := <-ch:
+		return copy(p, r.b), r.err
+	case <-c.ctx.Done():
+		return 0, c.ctx.Err()
+	}
+}
+
+// teeCount copies what is read to w and counts it; err keeps a failed write
+// (the file system's fault, which the scan would otherwise report as the pack's).
+type teeCount struct {
+	r   io.Reader
+	w   io.Writer
+	n   int64
+	err error
+}
+
+func (t *teeCount) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	if n > 0 {
+		t.n += int64(n)
+		if _, werr := t.w.Write(p[:n]); werr != nil {
+			t.err = werr
+			return n, werr
+		}
+	}
+	return n, err
 }
 
 func firstLine(s string) string {
@@ -321,6 +479,7 @@ func (in *incoming) Commit() error {
 		return nil
 	}
 	in.done = true
+	defer setLive(in.dir, false)
 	objs := filepath.Join(in.g.Dir, "objects")
 	pdir := filepath.Join(in.dir, "pack")
 	ents, err := osReadDir(pdir)
@@ -370,6 +529,7 @@ func packRank(name string) int {
 // Abort implements Incoming.
 func (in *incoming) Abort() {
 	in.done = true
+	setLive(in.dir, false)
 	os.RemoveAll(in.dir)
 }
 
@@ -397,7 +557,9 @@ func (g *GitObjects) Update(ctx context.Context, ups []Update, atomic bool) []st
 		if ctx.Err() != nil {
 			return "push aborted: " + ctx.Err().Error()
 		}
-		_ = se // git's own words name paths and locks; the client learns only the cause
+		// git's own words name paths and locks: the log keeps them, the client
+		// learns only the cause.
+		g.log().Info("ref update failed", "repo", g.Dir, "git", firstLine(se))
 		return "ref moved or is locked: fetch and retry"
 	}
 	if atomic {

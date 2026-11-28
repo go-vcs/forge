@@ -87,11 +87,19 @@ func (i fakeIncoming) IsAncestor(context.Context, string, string) (bool, error) 
 func (i fakeIncoming) Commit() error { i.f.committed = true; return i.f.commitErr }
 func (i fakeIncoming) Abort()        { i.f.aborted++ }
 
+// applyT runs apply as the account "tester", who may push: the access the lock
+// re-reads is acc plus that collaborator.
+func (p *Pusher) applyT(ctx context.Context, n gitrepo.Name, obj Objects, acc store.RepoAccess, head string, req *Request, pack io.Reader) (*Report, error) {
+	acc.Collaborators = append(append([]string{}, acc.Collaborators...), "tester")
+	p.Access = fakeAccess{acc: acc}
+	return p.apply(ctx, n, "tester", obj, acc, head, nil, req, pack, Limits{}.withDefaults())
+}
+
 func run(t *testing.T, f *fakeObjects, acc store.RepoAccess, req *Request, pack string) (*Report, error, *bytes.Reader) {
 	t.Helper()
 	p := &Pusher{}
 	r := bytes.NewReader([]byte(pack))
-	rep, err := p.apply(t.Context(), gitrepo.Name{Owner: "alice", Repo: "r"}, f, acc, "refs/heads/main", req, r, Limits{}.withDefaults())
+	rep, err := p.applyT(t.Context(), gitrepo.Name{Owner: "alice", Repo: "r"}, f, acc, "refs/heads/main", req, r)
 	return rep, err, r
 }
 
@@ -250,7 +258,7 @@ func TestApplyStopsWhenTheContextEnds(t *testing.T) {
 	cancel()
 	p := &Pusher{}
 	req := &Request{Commands: []Command{cmd("refs/heads/x", ZeroID, idA)}, WantsPack: true}
-	if _, err := p.apply(ctx, gitrepo.Name{Owner: "a", Repo: "r"}, f, store.RepoAccess{}, "", req, strings.NewReader("PACK"), Limits{}.withDefaults()); !errors.Is(err, context.Canceled) {
+	if _, err := p.applyT(ctx, gitrepo.Name{Owner: "a", Repo: "r"}, f, store.RepoAccess{}, "", req, strings.NewReader("PACK")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
@@ -263,7 +271,7 @@ func TestApplyAncestryStopsWhenTheContextEnds(t *testing.T) {
 	req := &Request{Commands: []Command{cmd("refs/heads/main", idA, idB)}, WantsPack: true}
 	// cancel once the pack has been taken, before the ancestry question
 	f2 := &cancelOnReceive{fakeObjects: f, cancel: cancel}
-	if _, err := p.apply(ctx, gitrepo.Name{Owner: "a", Repo: "r"}, f2, acc, "", req, strings.NewReader("PACK"), Limits{}.withDefaults()); !errors.Is(err, context.Canceled) {
+	if _, err := p.applyT(ctx, gitrepo.Name{Owner: "a", Repo: "r"}, f2, acc, "", req, strings.NewReader("PACK")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
@@ -333,11 +341,13 @@ func TestLockGivesWayToItsContext(t *testing.T) {
 func TestLimitsDefaults(t *testing.T) {
 	d := Limits{}.withDefaults()
 	if d.MaxCommands != DefaultMaxCommands || d.MaxRefNameBytes != DefaultMaxRefNameBytes || d.MaxRequestBytes != DefaultMaxRequestBytes ||
-		d.MaxPackBytes != DefaultMaxPackBytes || d.MaxObjects != DefaultMaxObjects {
+		d.MaxPackBytes != DefaultMaxPackBytes || d.MaxObjects != DefaultMaxObjects ||
+		d.MaxObjectBytes != DefaultMaxObjectBytes || d.MaxInflatedBytes != DefaultMaxInflatedBytes || len(d.Namespaces) != 2 {
 		t.Errorf("defaults = %+v", d)
 	}
-	c := Limits{MaxCommands: 1, MaxRefNameBytes: 2, MaxRequestBytes: 3, MaxPackBytes: 4, MaxObjects: 5}.withDefaults()
-	if c != (Limits{MaxCommands: 1, MaxRefNameBytes: 2, MaxRequestBytes: 3, MaxPackBytes: 4, MaxObjects: 5}) {
+	c := Limits{MaxCommands: 1, MaxRefNameBytes: 2, MaxRequestBytes: 3, MaxPackBytes: 4, MaxObjects: 5, MaxObjectBytes: 6, MaxInflatedBytes: 7, Namespaces: []string{"refs/x/"}}.withDefaults()
+	if c.MaxCommands != 1 || c.MaxRefNameBytes != 2 || c.MaxRequestBytes != 3 || c.MaxPackBytes != 4 || c.MaxObjects != 5 ||
+		c.MaxObjectBytes != 6 || c.MaxInflatedBytes != 7 || len(c.Namespaces) != 1 {
 		t.Errorf("an explicit limit was replaced: %+v", c)
 	}
 }

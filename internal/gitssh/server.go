@@ -60,6 +60,47 @@ type Server struct {
 	// MaxConns and MaxConnsPerHost cap open TCP connections (0: the admin
 	// listener's caps).
 	MaxConns, MaxConnsPerHost int
+	// MaxLifetime ends a connection however active it is (0: 1 hour): an account
+	// disabled, a key revoked or a collaborator removed is never served for
+	// longer than this by a connection that authenticated before.
+	MaxLifetime time.Duration
+
+	mu    sync.Mutex
+	conns map[*sshConn]struct{}
+}
+
+// DefaultMaxLifetime is the longest an SSH connection lives.
+const DefaultMaxLifetime = time.Hour
+
+type sshConn struct {
+	login string
+	conn  ssh.Conn
+}
+
+// Disconnect closes every live connection of login. DisableUser calls it (see
+// store.Store.OnUserDisabled), so a disabled account's sessions end with it.
+func (s *Server) Disconnect(login string) {
+	s.mu.Lock()
+	var victims []ssh.Conn
+	for c := range s.conns {
+		if c.login == login {
+			victims = append(victims, c.conn)
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range victims {
+		c.Close()
+	}
+}
+
+func (s *Server) track(c *sshConn) (untrack func()) {
+	s.mu.Lock()
+	if s.conns == nil {
+		s.conns = map[*sshConn]struct{}{}
+	}
+	s.conns[c] = struct{}{}
+	s.mu.Unlock()
+	return func() { s.mu.Lock(); delete(s.conns, c); s.mu.Unlock() }
 }
 
 func (s *Server) config(ctx context.Context) *ssh.ServerConfig {
@@ -127,6 +168,13 @@ func (s *Server) handle(ctx context.Context, cfg *ssh.ServerConfig, nc net.Conn)
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	login := conn.Permissions.Extensions["login"]
+	defer s.track(&sshConn{login: login, conn: conn})()
+	life := s.MaxLifetime
+	if life <= 0 {
+		life = DefaultMaxLifetime
+	}
+	lt := time.AfterFunc(life, func() { conn.Close() })
+	defer lt.Stop()
 	go ssh.DiscardRequests(reqs) // global requests, port forwarding among them: all refused
 
 	var active sync.Mutex // one session channel at a time per connection

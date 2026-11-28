@@ -29,16 +29,32 @@ type Limits struct {
 	MaxRequestBytes int64 // the command list (1 MiB)
 	MaxPackBytes    int64 // the pack (512 MiB)
 	MaxObjects      uint32
+	// MaxObjectBytes bounds one inflated object and one delta's result (100 MiB);
+	// MaxInflatedBytes bounds all of them together (1 GiB). Both are checked
+	// before git builds anything. With the 4 sessions an account may hold, a push
+	// is allowed about 4 x (2 x MaxObjectBytes) of git's memory (GIT_ALLOC_LIMIT
+	// caps its single allocations at that figure).
+	MaxObjectBytes   int64
+	MaxInflatedBytes int64
+	// Namespaces are the ref prefixes a push may create, move or delete (default
+	// refs/heads/ and refs/tags/): refs/replace/, refs/notes/ and the rest change
+	// what readers see and are an operator's choice.
+	Namespaces []string
 }
 
 // Default bounds.
 const (
-	DefaultMaxCommands     = 100
-	DefaultMaxRefNameBytes = 1024
-	DefaultMaxRequestBytes = 1 << 20
-	DefaultMaxPackBytes    = 512 << 20
-	DefaultMaxObjects      = 1_000_000
+	DefaultMaxCommands      = 100
+	DefaultMaxRefNameBytes  = 1024
+	DefaultMaxRequestBytes  = 1 << 20
+	DefaultMaxPackBytes     = 512 << 20
+	DefaultMaxObjects       = 1_000_000
+	DefaultMaxObjectBytes   = 100 << 20
+	DefaultMaxInflatedBytes = 1 << 30
 )
+
+// DefaultNamespaces are the ref prefixes a push may touch by default.
+var DefaultNamespaces = []string{"refs/heads/", "refs/tags/"}
 
 func (l Limits) withDefaults() Limits {
 	if l.MaxCommands <= 0 {
@@ -55,6 +71,15 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.MaxObjects == 0 {
 		l.MaxObjects = DefaultMaxObjects
+	}
+	if l.MaxObjectBytes <= 0 {
+		l.MaxObjectBytes = DefaultMaxObjectBytes
+	}
+	if l.MaxInflatedBytes <= 0 {
+		l.MaxInflatedBytes = DefaultMaxInflatedBytes
+	}
+	if len(l.Namespaces) == 0 {
+		l.Namespaces = DefaultNamespaces
 	}
 	return l
 }
@@ -161,7 +186,7 @@ func (p *Pusher) Serve(ctx context.Context, n gitrepo.Name, login string, in io.
 		}
 		return err
 	}
-	rep, err := p.apply(ctx, n, obj, acc, head, req, in, lim)
+	rep, err := p.apply(ctx, n, login, obj, acc, head, refs, req, in, lim)
 	if err != nil {
 		return err
 	}
@@ -205,6 +230,15 @@ type decision struct {
 
 func (d *decision) allowed(i int) bool { return d.why[i] == "" }
 
+func (d *decision) noneAllowed() bool {
+	for i := range d.why {
+		if d.allowed(i) {
+			return false
+		}
+	}
+	return true
+}
+
 // atomicFails marks every still-allowed command refused if the push is atomic
 // and any command is refused.
 func (d *decision) atomicFails() bool {
@@ -225,7 +259,121 @@ func (d *decision) atomicFails() bool {
 	return failed
 }
 
-func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, obj Objects, acc store.RepoAccess, head string, req *Request, pack io.Reader, lim Limits) (*Report, error) {
+// refPolicy refuses the commands that the ref names, the protection and the
+// refs the repository holds forbid. It never trusts the bytes of a name: git
+// keeps loose refs as files, so on a case- or normalisation-insensitive file
+// system (APFS, HFS+, NTFS) "refs/heads/MAIN" IS "refs/heads/main". Names are
+// therefore compared on store.FoldRef forms, whatever file system runs here, and
+// a name that folds onto a DIFFERENT existing ref, or onto another command of
+// the same push, is refused. A command already refused stays refused.
+func refPolicy(acc store.RepoAccess, head string, refs []Ref, d *decision, namespaces []string) {
+	exist := map[string][]string{}
+	has := map[string]bool{}
+	for _, r := range refs {
+		k := store.FoldRef(r.Name)
+		exist[k] = append(exist[k], r.Name)
+		has[r.Name] = true
+	}
+	pushed := map[string]map[string]bool{} // fold -> the distinct names the commands use
+	for _, c := range d.req.Commands {
+		k := store.FoldRef(c.Ref)
+		if pushed[k] == nil {
+			pushed[k] = map[string]bool{}
+		}
+		pushed[k][c.Ref] = true
+	}
+	for i, c := range d.req.Commands {
+		k := store.FoldRef(c.Ref)
+		if !d.allowed(i) {
+			continue
+		}
+		if len(pushed[k]) > 1 { // both commands are refused
+			d.why[i] = "ref name collides with another ref of this push (case or normalisation)"
+			continue
+		}
+		deleteOfExact := c.Delete() && has[c.Ref]
+		collides := false
+		for _, e := range exist[k] {
+			collides = collides || e != c.Ref
+		}
+		switch {
+		case !inNamespace(c.Ref, namespaces):
+			d.why[i] = "ref namespace not accepted: only " + strings.Join(namespaces, " ") + " may be pushed"
+		case c.Create() && !isASCII(c.Ref):
+			d.why[i] = "new ref names must be ASCII"
+		case collides && !deleteOfExact:
+			d.why[i] = "ref name collides with an existing ref (case or normalisation)"
+		case c.Delete() && acc.Protects(c.Ref):
+			d.why[i] = "protected ref: deletion refused"
+		case c.Delete() && head != "" && store.FoldRef(c.Ref) == store.FoldRef(head):
+			d.why[i] = "deletion of the current branch refused"
+		}
+	}
+}
+
+func inNamespace(ref string, namespaces []string) bool {
+	for _, ns := range namespaces {
+		if strings.HasPrefix(ref, ns) && len(ref) > len(ns) {
+			return true
+		}
+	}
+	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// objectPolicy refuses the commands whose objects are not what a push may set:
+// a branch must be a commit, everything new must be connected, and a protected
+// ref only moves forward.
+func objectPolicy(ctx context.Context, inc Incoming, acc store.RepoAccess, d *decision) error {
+	var tips []string
+	for i, c := range d.req.Commands {
+		if !d.allowed(i) || c.Delete() {
+			continue
+		}
+		if strings.HasPrefix(c.Ref, "refs/heads/") {
+			if t, err := inc.Type(ctx, c.New); err != nil || t != "commit" {
+				d.why[i] = "a branch must point to a commit"
+				continue
+			}
+		}
+		tips = append(tips, c.New)
+	}
+	if err := inc.Connected(ctx, tips); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		for i, c := range d.req.Commands {
+			if d.allowed(i) && !c.Delete() {
+				d.why[i] = "missing necessary objects"
+			}
+		}
+	}
+	for i, c := range d.req.Commands {
+		if !d.allowed(i) || c.Create() || c.Delete() || !acc.Protects(c.Ref) {
+			continue
+		}
+		ok, err := inc.IsAncestor(ctx, c.Old, c.New)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil:
+			d.why[i] = "protected ref: cannot verify a fast-forward"
+		case !ok:
+			d.why[i] = "protected ref: non-fast-forward update refused"
+		}
+	}
+	return nil
+}
+
+func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, login string, obj Objects, acc store.RepoAccess, head string, refs []Ref, req *Request, pack io.Reader, lim Limits) (*Report, error) {
 	d := &decision{req: req, why: make([]string, len(req.Commands))}
 	rep := &Report{Results: make([]RefResult, len(req.Commands))}
 	finish := func() *Report {
@@ -234,14 +382,7 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, obj Objects, acc sto
 		}
 		return rep
 	}
-	for i, c := range req.Commands {
-		switch {
-		case c.Delete() && acc.Protects(c.Ref):
-			d.why[i] = "protected ref: deletion refused"
-		case c.Delete() && c.Ref == head:
-			d.why[i] = "deletion of the current branch refused"
-		}
-	}
+	refPolicy(acc, head, refs, d, lim.Namespaces)
 	d.atomicFails()
 
 	needsPack := false
@@ -251,7 +392,10 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, obj Objects, acc sto
 	var inc Incoming = noObjects{}
 	switch {
 	case needsPack:
-		in, err := obj.Receive(ctx, pack, PackLimits{MaxBytes: lim.MaxPackBytes, MaxObjects: lim.MaxObjects})
+		in, err := obj.Receive(ctx, pack, PackLimits{
+			MaxBytes: lim.MaxPackBytes, MaxObjects: lim.MaxObjects,
+			MaxObjectBytes: lim.MaxObjectBytes, MaxInflatedBytes: lim.MaxInflatedBytes,
+		})
 		if err != nil {
 			var rf *Refused
 			if errors.As(err, &rf) {
@@ -274,42 +418,44 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, obj Objects, acc sto
 		}
 	}
 
-	var tips []string
-	for i, c := range req.Commands {
-		if !d.allowed(i) || c.Delete() {
-			continue
-		}
-		if strings.HasPrefix(c.Ref, "refs/heads/") {
-			if t, err := inc.Type(ctx, c.New); err != nil || t != "commit" {
-				d.why[i] = "a branch must point to a commit"
-				continue
+	if err := objectPolicy(ctx, inc, acc, d); err != nil {
+		return nil, err
+	}
+	d.atomicFails()
+	if d.noneAllowed() {
+		return finish(), nil
+	}
+
+	// The decision above used what was read before the client sent a byte, which
+	// may be minutes old. Under the repository lock, immediately before the
+	// compare-and-swap, access, protection and the refs are read again and the
+	// whole policy is applied once more: a collaborator removed, an owner
+	// disabled or a ref protected in the meantime is honoured; a command refused
+	// stays refused.
+	unlock, err := p.locks.Lock(ctx, n.String())
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	acc, err = p.Access.GetRepoAccess(ctx, n.Owner, n.Repo)
+	if err != nil {
+		return nil, fmt.Errorf("reading repository access: %w", err)
+	}
+	if !acc.MayPush(login) {
+		for i := range d.why {
+			if d.allowed(i) {
+				d.why[i] = "permission denied: access changed during the push"
 			}
 		}
-		tips = append(tips, c.New)
+		return finish(), nil
 	}
-	if err := inc.Connected(ctx, tips); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		for i, c := range req.Commands {
-			if d.allowed(i) && !c.Delete() {
-				d.why[i] = "missing necessary objects"
-			}
-		}
+	refs, head, err = obj.Refs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing references: %w", err)
 	}
-	for i, c := range req.Commands {
-		if !d.allowed(i) || c.Create() || c.Delete() || !acc.Protects(c.Ref) {
-			continue
-		}
-		ok, err := inc.IsAncestor(ctx, c.Old, c.New)
-		switch {
-		case ctx.Err() != nil:
-			return nil, ctx.Err()
-		case err != nil:
-			d.why[i] = "protected ref: cannot verify a fast-forward"
-		case !ok:
-			d.why[i] = "protected ref: non-fast-forward update refused"
-		}
+	refPolicy(acc, head, refs, d, lim.Namespaces)
+	if err := objectPolicy(ctx, inc, acc, d); err != nil {
+		return nil, err
 	}
 	d.atomicFails()
 
@@ -324,11 +470,6 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, obj Objects, acc sto
 	if len(ups) == 0 {
 		return finish(), nil
 	}
-	unlock, err := p.locks.Lock(ctx, n.String())
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
 	if err := inc.Commit(); err != nil {
 		for _, i := range idx {
 			d.why[i] = "internal error storing objects"

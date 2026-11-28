@@ -107,6 +107,12 @@ func (e *ProtocolError) Error() string { return "gitpush: " + e.Msg }
 type PackLimits struct {
 	MaxBytes   int64  // bytes of pack read from the client
 	MaxObjects uint32 // objects the pack header may announce
+	// MaxObjectBytes bounds the inflated size of one object, and the size a delta
+	// builds (0: DefaultMaxObjectBytes).
+	MaxObjectBytes int64
+	// MaxInflatedBytes bounds the sum of every object's inflated size and every
+	// delta's result size (0: DefaultMaxInflatedBytes).
+	MaxInflatedBytes int64
 }
 
 // Refused is returned by Objects.Receive for a pack the policy refuses (too

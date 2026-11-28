@@ -282,9 +282,14 @@ func TestReceiveFailsWhenItsResourcesCannot(t *testing.T) {
 		t.Errorf("quarantine left behind: %v", d)
 	}
 
+	in, err := (&GitObjects{Dir: f.bare}).Receive(t.Context(), bytes.NewReader(empty), lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Abort()
 	origPipe := osPipe
 	osPipe = func() (*os.File, *os.File, error) { return nil, nil, errors.New("injected pipe failure") }
-	_, err = (&GitObjects{Dir: f.bare}).Receive(t.Context(), bytes.NewReader(empty), lim)
+	err = in.Connected(t.Context(), []string{f.base})
 	osPipe = origPipe
 	if err == nil || asRefused(err, &rf) {
 		t.Errorf("a pipe that cannot be made is an infrastructure failure: %v", err)

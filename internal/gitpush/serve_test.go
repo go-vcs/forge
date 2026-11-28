@@ -171,7 +171,7 @@ func (brokenReader) Read([]byte) (int, error) { return 0, errors.New("connection
 func TestApplyPackDrainFailureIsReturned(t *testing.T) {
 	p := &Pusher{}
 	req := &Request{Commands: []Command{cmd("refs/heads/main", idA, ZeroID)}, WantsPack: true}
-	_, err := p.apply(t.Context(), aliceR, &fakeObjects{}, store.RepoAccess{}, "refs/heads/main", req, brokenReader{}, Limits{}.withDefaults())
+	_, err := p.applyT(t.Context(), aliceR, &fakeObjects{}, store.RepoAccess{}, "refs/heads/main", req, brokenReader{})
 	if err == nil || !strings.Contains(err.Error(), "connection reset") {
 		t.Errorf("a pack that cannot be drained must fail the push: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestApplyLockFailureIsReturned(t *testing.T) {
 	cancel()
 	f := &fakeObjects{types: map[string]string{idA: "commit"}}
 	req := &Request{Commands: []Command{cmd("refs/heads/x", ZeroID, idA)}, WantsPack: true}
-	_, err = p.apply(ctx, aliceR, f, store.RepoAccess{}, "refs/heads/main", req, strings.NewReader(""), Limits{}.withDefaults())
+	_, err = p.applyT(ctx, aliceR, f, store.RepoAccess{}, "refs/heads/main", req, strings.NewReader(""))
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("a lock that cannot be taken must fail the push: %v", err)
 	}

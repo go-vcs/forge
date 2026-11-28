@@ -87,9 +87,14 @@ must point to a commit; every object a new tip needs must be present
 (connectivity is checked in a quarantine, so a refused push leaves no object
 behind); an `atomic` push applies all its commands or none. Each ref update is
 a compare-and-swap under a per-repository lock, so two pushes racing on one
-ref cannot both win. Bounds, all refused cleanly: 100 commands, 1 KiB ref names
+ref cannot both win. Only `refs/heads/*` and `refs/tags/*` can be pushed, new
+ref names must be ASCII, names that differ only by case or Unicode form from an
+existing ref are refused, received objects are checked by git (`--strict`), and
+an SSH connection lasts at most one hour and ends when its account is disabled.
+Bounds, all refused cleanly: 100 commands, 1 KiB ref names
 and 1 MiB of commands per push, `--push-max-pack-bytes` (512 MiB) and
-`--push-max-objects` (1,000,000) per pack, plus the session limits of the clone
+`--push-max-objects` (1,000,000) per pack (a pack may not inflate to more than
+1 GiB, nor an object or a delta result to more than 100 MiB), plus the session limits of the clone
 path. `git-receive-pack` is not served over HTTP: HTTP here is anonymous and
 read-only, and a push needs an account, so the answer names SSH. The access
 data is administered through the admin API ([docs/admin-api.md](docs/admin-api.md)).
