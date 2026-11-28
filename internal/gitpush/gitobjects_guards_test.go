@@ -88,6 +88,8 @@ func TestReceiveQuarantineCreationFailure(t *testing.T) {
 	var rf *Refused
 	if err == nil || asRefused(err, &rf) {
 		t.Errorf("an unwritable repository is an infrastructure failure, not a refused pack: %v", err)
+	} else if !strings.Contains(err.Error(), incomingPrefix) || !errors.Is(err, os.ErrPermission) {
+		t.Errorf("the quarantine's own failure must be the one reported: %v", err)
 	}
 }
 

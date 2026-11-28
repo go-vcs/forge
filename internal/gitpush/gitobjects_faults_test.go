@@ -10,9 +10,11 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"errors"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 var errDisk = errors.New("injected disk failure")
@@ -131,6 +133,29 @@ func TestCtxReaderStopsBeforeReading(t *testing.T) {
 	n, err := (&ctxReader{ctx: ctx, r: src}).Read(make([]byte, 4))
 	if n != 0 || !errors.Is(err, context.Canceled) || src.Len() != 4 {
 		t.Errorf("n=%d err=%v left=%d", n, err, src.Len())
+	}
+}
+
+type spySource struct{ called chan struct{} }
+
+func (s spySource) Read([]byte) (int, error) {
+	select {
+	case s.called <- struct{}{}:
+	default:
+	}
+	return 0, io.EOF
+}
+
+// With its context over, the source is not even asked.
+func TestCtxReaderDoesNotAskTheSource(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	src := spySource{called: make(chan struct{}, 1)}
+	(&ctxReader{ctx: ctx, r: src}).Read(make([]byte, 4))
+	select {
+	case <-src.called:
+		t.Error("the source was read after the context ended")
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

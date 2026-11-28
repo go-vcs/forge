@@ -45,6 +45,7 @@ func TestScanPackMalformedEntries(t *testing.T) {
 		{"ofs-delta offset of 9 continuation bytes", 1, entry(packHdr(6, 2), cat(rep(0x80, 9), []byte{0}), delta(1, 1, 0)), ""},
 		{"ref-delta id cut off", 1, cat(packHdr(7, 5), make([]byte, 5)), "truncated"},
 		{"delta without a header", 1, entry(packHdr(7, 0), make([]byte, 20), nil), "delta header"},
+		{"delta whose base size overflows", 1, entry(packHdr(7, 11), make([]byte, 20), cat(rep(0x80, 10), []byte{1})), "delta header"},
 		{"delta with half a header", 1, entry(packHdr(7, 1), make([]byte, 20), uvarint(1)), "delta header"},
 		{"delta over the total, then a bad stream", 4, overTotalThenBad, "inflates to more than"},
 		{"object size of 10 bytes", 1, cat(longSize(10), deflate(nil), trailer), "size too long"},

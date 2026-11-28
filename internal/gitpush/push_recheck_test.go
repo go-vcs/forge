@@ -168,12 +168,16 @@ func TestApplyUnderTheLock(t *testing.T) {
 
 	t.Run("the context ends during the first object check", func(t *testing.T) {
 		f := &fakeObjects{types: commits}
-		p := &Pusher{Access: &countAccess{acc: okAccess}}
+		acc := &countAccess{acc: okAccess}
+		p := &Pusher{Access: acc}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		_, err := applyWith(ctx, p, ctxObjects{fakeObjects: f, onReceive: cancel}, create("refs/heads/x"))
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("got %v", err)
+		}
+		if acc.calls.Load() != 0 {
+			t.Error("the push went on to the lock after its context ended")
 		}
 		if f.committed {
 			t.Error("committed after the context ended")
