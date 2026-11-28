@@ -190,6 +190,28 @@ func (c *Client) RemoveSSHKey(ctx context.Context, fingerprint string) error {
 	return err
 }
 
+// SetCollaborator grants (member) or revokes push on owner/repository to login.
+func (c *Client) SetCollaborator(ctx context.Context, owner, repository, login string, member bool) error {
+	env, err := c.Sign(ctx, adminv1.AdminService_SetCollaborator_FullMethodName,
+		&adminv1.SetCollaboratorParams{Owner: owner, Repository: repository, Login: login, Member: member})
+	if err != nil {
+		return err
+	}
+	_, err = c.Admin.SetCollaborator(ctx, &adminv1.SetCollaboratorRequest{Envelope: env})
+	return err
+}
+
+// SetRefProtection protects or unprotects a ref pattern of owner/repository.
+func (c *Client) SetRefProtection(ctx context.Context, owner, repository, pattern string, protected bool) error {
+	env, err := c.Sign(ctx, adminv1.AdminService_SetRefProtection_FullMethodName,
+		&adminv1.SetRefProtectionParams{Owner: owner, Repository: repository, Pattern: pattern, Protected: protected})
+	if err != nil {
+		return err
+	}
+	_, err = c.Admin.SetRefProtection(ctx, &adminv1.SetRefProtectionRequest{Envelope: env})
+	return err
+}
+
 // SetOIDCClient replaces the OIDC registration. The secret goes in the signed
 // request body only.
 func (c *Client) SetOIDCClient(ctx context.Context, issuer, clientID, redirectURI string, secret []byte) error {
