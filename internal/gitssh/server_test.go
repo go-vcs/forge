@@ -200,7 +200,7 @@ func TestSessionRefusals(t *testing.T) {
 		v2        bool
 		want      string
 	}{
-		{"push", "git-receive-pack 'alice/proj'", true, "push over SSH is not supported yet"},
+		{"push", "git-receive-pack 'alice/proj'", true, "push over SSH is not enabled"},
 		{"shell command", "sh -c id", true, "only git-upload-pack"},
 		{"empty command", "", true, "only git-upload-pack"},
 		{"traversal", "git-upload-pack 'alice/../bob/secret'", true, "invalid repository path"},

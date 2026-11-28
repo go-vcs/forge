@@ -66,6 +66,7 @@ jobs:
       - run: go test -run '^$' -fuzz '^FuzzAttestationVerify$' -fuzztime 20s ./internal/attest
       - run: go test -run '^$' -fuzz '^FuzzParse$' -fuzztime 20s ./internal/sshkeys
       - run: go test -run '^$' -fuzz '^FuzzParseExec$' -fuzztime 20s ./internal/gitssh
+      - run: go test -run '^$' -fuzz '^FuzzParseRequest$' -fuzztime 20s ./internal/gitpush
       - run: go test -run '^$' -fuzz '^FuzzParsePath$' -fuzztime 20s ./internal/githttp
       - run: go test -run '^$' -fuzz '^FuzzRequest$' -fuzztime 20s ./internal/githttp
 

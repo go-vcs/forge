@@ -168,8 +168,8 @@ func TestRefusals(t *testing.T) {
 		code         int
 		msg          string
 	}{
-		"push advertisement":  {"GET", "/alice/pub.git/info/refs?service=git-receive-pack", v2, "", 403, "milestone 4"},
-		"push request":        {"POST", "/alice/pub.git/git-receive-pack", post(nil), "0000", 403, "milestone 4"},
+		"push advertisement":  {"GET", "/alice/pub.git/info/refs?service=git-receive-pack", v2, "", 403, "push over SSH"},
+		"push request":        {"POST", "/alice/pub.git/git-receive-pack", post(nil), "0000", 403, "push over SSH"},
 		"dumb protocol":       {"GET", "/alice/pub.git/info/refs", v2, "", 403, "smart HTTP"},
 		"another service":     {"GET", "/alice/pub.git/info/refs?service=x", v2, "", 403, "smart HTTP"},
 		"extra query":         {"GET", info + "&a=b", v2, "", 403, "smart HTTP"},

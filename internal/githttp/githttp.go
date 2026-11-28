@@ -103,7 +103,7 @@ type Handler struct {
 }
 
 const (
-	msgPush  = "forge: push is not available over HTTP (milestone 4)"
+	msgPush  = "forge: push is not available over HTTP; push over SSH"
 	msgDumb  = "forge: only smart HTTP with git protocol version 2 is served (git 2.26 or later)"
 	msgProto = "forge: git protocol version 2 is required: send \"Git-Protocol: version=2\" (git 2.26 or later)"
 )

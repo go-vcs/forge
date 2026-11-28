@@ -167,7 +167,22 @@ milestone.
    sessions per account (per address over HTTP) and in total.
 3. `forge`: OIDC sign-in through the bridge, read-only web UI (tree, blob,
    commits, diff).
-4. `gitproto` + `forge`: receive-pack with in-process push policy.
+4. `gitproto` + `forge`: receive-pack with in-process push policy. Done in
+   `forge` for SSH (`internal/gitpush`): the command list is parsed with bounds
+   (commands, ref-name length, bytes); the pack is ingested by git into a
+   quarantine directory (`unpack-objects` below 100 objects, `index-pack
+   --fix-thin` above), with a size and object-count ceiling; permission,
+   protected refs, current-branch deletion, branch-must-be-a-commit and
+   connectivity are decided in the forge before anything becomes visible; the
+   objects are then moved in and every ref is updated by compare-and-swap
+   (`update-ref --stdin`, one transaction for an `atomic` push), under a
+   per-repository lock, so a push racing another on the same ref loses
+   cleanly. There are no hooks and the client's hooks never run. The protocol
+   half (`Wire`) and the object half (`Objects`) are two narrow interfaces so
+   that `gitproto/receivepack` replaces the git-backed pieces without touching
+   the policy. Push is not offered over HTTP: HTTP is anonymous and read-only
+   here, so the refusal names SSH. Access data (collaborators, protected refs)
+   is administered through the signed admin API.
    - **A1** (agent-oriented layer, [agent-vcs.md](agent-vcs.md)): read and
      write without a clone (`CreateChange`, trees, blobs, diffs at any
      revision), stable change ids and immutable revision refs, server-signed

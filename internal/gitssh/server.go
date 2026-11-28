@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Package gitssh serves git clone and fetch (protocol v2, git-upload-pack) over
-// SSH, in process, with golang.org/x/crypto/ssh. A client signs in with a
-// public key a user registered through the admin API; the only thing it can do
-// afterwards is run git-upload-pack on a repository it may read. There is no
+// Package gitssh serves git clone and fetch (protocol v2, git-upload-pack) and
+// push (git-receive-pack, through package gitpush) over SSH, in process, with
+// golang.org/x/crypto/ssh. A client signs in with a public key a user
+// registered through the admin API; the only things it can do afterwards are
+// run git-upload-pack on a repository it may read and git-receive-pack on one
+// it may push to. There is no
 // shell, no pty, no subsystem, no forwarding of any kind, no other channel.
 package gitssh
 
@@ -21,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/go-vcs/forge/internal/adminsrv"
+	"github.com/go-vcs/forge/internal/gitpush"
 	"github.com/go-vcs/forge/internal/gitrepo"
 )
 
@@ -40,8 +43,10 @@ const (
 
 // Server is the SSH git server.
 type Server struct {
-	Auth     Authenticator
-	Repos    *gitrepo.Service
+	Auth  Authenticator
+	Repos *gitrepo.Service
+	// Push serves git-receive-pack; nil refuses every push.
+	Push     *gitpush.Pusher
 	Sessions *gitrepo.Limiter // keyed by account; Total and PerKey caps
 	HostKey  ssh.Signer
 	Log      *slog.Logger
@@ -210,10 +215,51 @@ func fail(ch ssh.Channel, format string, a ...any) {
 	exit(ch, 1)
 }
 
+// runPush serves git-receive-pack: the push engine decides, in process, and
+// reports refusals to the client in the protocol's own report-status.
+func (s *Server) runPush(ctx context.Context, login string, name gitrepo.Name, ch ssh.Channel) {
+	if s.Push == nil {
+		fail(ch, "%v", ErrPush)
+		return
+	}
+	release, err := s.Sessions.Acquire(login)
+	if err != nil {
+		fail(ch, "%v: try again later", err)
+		return
+	}
+	defer release()
+	ctx, cancel := gitrepo.WithTimeout(ctx, s.RequestTimeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { ch.Close() })
+	defer stop()
+	switch err := s.Push.Serve(ctx, name, login, ch, ch); {
+	case err == nil:
+		exit(ch, 0)
+	case errors.Is(err, gitrepo.ErrNotFound):
+		fail(ch, "%v: %s", err, name)
+	case errors.Is(err, gitpush.ErrDenied):
+		fail(ch, "%v", err)
+	default:
+		s.Log.Info("git push ended", "login", login, "repo", name.String(), "err", err)
+		if ctx.Err() == nil {
+			var pe *gitpush.ProtocolError
+			if errors.As(err, &pe) {
+				fail(ch, "%v", err)
+			} else {
+				fail(ch, "push failed")
+			}
+		}
+	}
+}
+
 func (s *Server) run(ctx context.Context, login, command string, v2 bool, ch ssh.Channel) {
 	name, err := ParseExec(command)
 	if err != nil {
 		fail(ch, "%v", err)
+		return
+	}
+	if ExecService(command) == servReceive {
+		s.runPush(ctx, login, name, ch)
 		return
 	}
 	if !v2 {

@@ -31,8 +31,11 @@ func TestParseExecRefusals(t *testing.T) {
 		in   string
 		want error
 	}{
-		{"git-receive-pack 'alice/proj'", ErrPush},
-		{"git-receive-pack", ErrPush},
+		{"git-receive-pack", ErrCommand},
+		{"git-receive-pack 'a'", gitrepo.ErrPath},
+		{"git-receive-pack '../alice/proj'", gitrepo.ErrPath},
+		{"git-receive-pack alice/proj", ErrCommand},
+		{"git-receive-pack  'alice/proj'", ErrCommand},
 		{"git-upload-archive 'alice/proj'", ErrCommand},
 		{"", ErrCommand},
 		{"sh", ErrCommand},
@@ -87,10 +90,18 @@ func TestParseExecRefusals(t *testing.T) {
 	}
 }
 
-func TestPushMessageNamesTheMilestone(t *testing.T) {
-	_, err := ParseExec("git-receive-pack 'alice/proj'")
-	if err == nil || !strings.Contains(err.Error(), "milestone 4") {
-		t.Fatal(err)
+func TestParseExecReceivePack(t *testing.T) {
+	n, err := ParseExec("git-receive-pack '/alice/proj.git'")
+	if err != nil || n != (gitrepo.Name{Owner: "alice", Repo: "proj"}) {
+		t.Fatal(n, err)
+	}
+	for in, want := range map[string]string{
+		"git-receive-pack 'a/b'": "git-receive-pack", "git-upload-pack 'a/b'": "git-upload-pack",
+		"git-receive-packs 'a/b'": "", "sh": "", "": "", "git-upload-archive 'a/b'": "",
+	} {
+		if got := ExecService(in); got != want {
+			t.Errorf("ExecService(%q) = %q", in, got)
+		}
 	}
 }
 
@@ -126,10 +137,11 @@ func FuzzParseExec(f *testing.F) {
 		if err != nil || again != n {
 			t.Fatalf("%q accepted as %v, which does not parse back (%v)", in, n, err)
 		}
-		if !strings.HasPrefix(in, "git-upload-pack '") || !strings.HasSuffix(in, "'") || len(in) > MaxCommandLen {
+		svc := ExecService(in)
+		if svc == "" || !strings.HasPrefix(in, svc+" '") || !strings.HasSuffix(in, "'") || len(in) > MaxCommandLen {
 			t.Fatalf("%q accepted", in)
 		}
-		path := in[len("git-upload-pack '") : len(in)-1]
+		path := in[len(svc)+2 : len(in)-1]
 		if strings.Contains(path, "..") || strings.ContainsAny(path, "'\\!\x00\n ") {
 			t.Fatalf("%q accepted with a dangerous path", in)
 		}
