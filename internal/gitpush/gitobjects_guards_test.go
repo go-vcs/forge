@@ -210,3 +210,83 @@ func TestUpdateReportsAnAbortedPush(t *testing.T) {
 		t.Error("no updates, no results")
 	}
 }
+
+func failReadDirOn(t *testing.T, nth int) {
+	t.Helper()
+	orig := osReadDir
+	calls := 0
+	osReadDir = func(name string) ([]os.DirEntry, error) {
+		calls++
+		if calls == nth {
+			return nil, errors.New("injected readdir failure")
+		}
+		return orig(name)
+	}
+	t.Cleanup(func() { osReadDir = orig })
+}
+
+func TestCommitFailsOnEachReadDir(t *testing.T) {
+	for _, nth := range []int{1, 2, 3} {
+		f := newFixture(t)
+		next := f.commit(t, "two")
+		good := f.pack(t, next, f.base)
+		in, err := (&GitObjects{Dir: f.bare}).Receive(t.Context(), bytes.NewReader(good), PackLimits{MaxBytes: 1 << 20, MaxObjects: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failReadDirOn(t, nth)
+		if err := in.Commit(); err == nil || !strings.Contains(err.Error(), "injected readdir failure") {
+			t.Errorf("ReadDir call %d failing must fail Commit with its error: %v", nth, err)
+		}
+		in.Abort()
+	}
+}
+
+func TestCommitFailsWhenAnObjectDirectoryCannotBeMade(t *testing.T) {
+	f := newFixture(t)
+	next := f.commit(t, "two")
+	good := f.pack(t, next, f.base)
+	in, err := (&GitObjects{Dir: f.bare}).Receive(t.Context(), bytes.NewReader(good), PackLimits{MaxBytes: 1 << 20, MaxObjects: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Abort()
+	ents, _ := os.ReadDir(in.(*incoming).dir)
+	for _, e := range ents { // the destinations exist, so only the error of MkdirAll can stop Commit
+		if e.IsDir() && len(e.Name()) == 2 {
+			os.MkdirAll(filepath.Join(f.bare, "objects", e.Name()), 0o755)
+		}
+	}
+	orig := osMkdirAll
+	osMkdirAll = func(string, os.FileMode) error { return errors.New("injected mkdir failure") }
+	t.Cleanup(func() { osMkdirAll = orig })
+	if err := in.Commit(); err == nil || !strings.Contains(err.Error(), "injected mkdir failure") {
+		t.Errorf("a failed MkdirAll must fail Commit: %v", err)
+	}
+}
+
+func TestReceiveFailsWhenItsResourcesCannot(t *testing.T) {
+	f := newFixture(t)
+	empty := gitRaw(t, f.work, "", "pack-objects", "--stdout", "-q")
+	lim := PackLimits{MaxBytes: 1 << 20, MaxObjects: 100}
+	var rf *Refused
+
+	origMkdir := osMkdir
+	osMkdir = func(string, os.FileMode) error { return errors.New("injected mkdir failure") }
+	_, err := (&GitObjects{Dir: f.bare}).Receive(t.Context(), bytes.NewReader(empty), lim)
+	osMkdir = origMkdir
+	if err == nil || asRefused(err, &rf) {
+		t.Errorf("a quarantine that cannot be laid out is an infrastructure failure: %v", err)
+	}
+	if d := f.incomingDirs(t); len(d) != 0 {
+		t.Errorf("quarantine left behind: %v", d)
+	}
+
+	origPipe := osPipe
+	osPipe = func() (*os.File, *os.File, error) { return nil, nil, errors.New("injected pipe failure") }
+	_, err = (&GitObjects{Dir: f.bare}).Receive(t.Context(), bytes.NewReader(empty), lim)
+	osPipe = origPipe
+	if err == nil || asRefused(err, &rf) {
+		t.Errorf("a pipe that cannot be made is an infrastructure failure: %v", err)
+	}
+}

@@ -45,6 +45,20 @@ const (
 
 var _ Objects = (*GitObjects)(nil)
 
+// setupError is a failure of ours before git ran: not the client's pack.
+type setupError struct{ error }
+
+func (e *setupError) Unwrap() error { return e.error }
+
+// The file-system calls whose failure cannot be provoked on a healthy disk, as
+// variables so a test can make them fail and assert the push fails with them.
+var (
+	osPipe     = os.Pipe
+	osMkdir    = os.Mkdir
+	osMkdirAll = os.MkdirAll
+	osReadDir  = os.ReadDir
+)
+
 func (g *GitObjects) git() string {
 	if g.Git != "" {
 		return g.Git
@@ -87,9 +101,9 @@ func (g *GitObjects) run(ctx context.Context, extraEnv []string, stdin io.Reader
 		// copier, which sits in a Read of a stalled client). We own the pipe
 		// instead: the child reads a real file, and the pump that feeds it is
 		// abandoned when git is done, ending with the transport.
-		pr, pw, perr := os.Pipe()
+		pr, pw, perr := osPipe()
 		if perr != nil {
-			return "", perr
+			return "", &setupError{perr}
 		}
 		defer pr.Close()
 		defer pw.Close()
@@ -151,10 +165,7 @@ func (g *GitObjects) sweep() {
 	if age <= 0 {
 		age = time.Hour
 	}
-	ents, err := os.ReadDir(filepath.Join(g.Dir, "objects"))
-	if err != nil {
-		return
-	}
+	ents, _ := os.ReadDir(filepath.Join(g.Dir, "objects")) // unreadable: nothing to sweep
 	for _, e := range ents {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), incomingPrefix) {
 			continue
@@ -220,7 +231,7 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 			in.Abort()
 		}
 	}()
-	if err := os.Mkdir(filepath.Join(q, "pack"), 0o755); err != nil {
+	if err := osMkdir(filepath.Join(q, "pack"), 0o755); err != nil {
 		return nil, err
 	}
 	cr := &countingReader{r: pack, left: lim.MaxBytes - int64(len(hdr))}
@@ -246,6 +257,10 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		var su *setupError
+		if errors.As(err, &su) {
+			return nil, err
 		}
 		return nil, &Refused{Msg: "pack rejected: " + firstLine(se)}
 	}
@@ -308,7 +323,7 @@ func (in *incoming) Commit() error {
 	in.done = true
 	objs := filepath.Join(in.g.Dir, "objects")
 	pdir := filepath.Join(in.dir, "pack")
-	ents, err := os.ReadDir(pdir)
+	ents, err := osReadDir(pdir)
 	if err != nil {
 		return err
 	}
@@ -318,7 +333,7 @@ func (in *incoming) Commit() error {
 			return err
 		}
 	}
-	top, err := os.ReadDir(in.dir)
+	top, err := osReadDir(in.dir)
 	if err != nil {
 		return err
 	}
@@ -326,10 +341,10 @@ func (in *incoming) Commit() error {
 		if !d.IsDir() || len(d.Name()) != 2 {
 			continue
 		}
-		if err := os.MkdirAll(filepath.Join(objs, d.Name()), 0o755); err != nil {
+		if err := osMkdirAll(filepath.Join(objs, d.Name()), 0o755); err != nil {
 			return err
 		}
-		fs, err := os.ReadDir(filepath.Join(in.dir, d.Name()))
+		fs, err := osReadDir(filepath.Join(in.dir, d.Name()))
 		if err != nil {
 			return err
 		}
@@ -363,9 +378,6 @@ func (in *incoming) Abort() {
 // refused, never overwritten.
 func (g *GitObjects) Update(ctx context.Context, ups []Update, atomic bool) []string {
 	res := make([]string, len(ups))
-	if len(ups) == 0 {
-		return res
-	}
 	apply := func(group []int) string {
 		var in strings.Builder
 		in.WriteString("start\n")
