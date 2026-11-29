@@ -86,6 +86,22 @@ server is restarted with a current blob, because a revocation published since
 is not in the one it holds. Signed calls and sessions do not depend on the blob
 and keep working.
 
+## Repository access (push)
+
+Repositories live on disk, not in the database, so these settings are keyed by
+`owner/name` and may be set before the repository exists. The owner must be an
+enabled user; names follow the repository-name rule of the transports.
+
+| Call | Kind | What it does |
+|---|---|---|
+| `SetCollaborator(owner, repository, login, member)` | signed | Grants or revokes push to an enabled user other than the owner. Idempotent; at most 100 per repository. |
+| `SetRefProtection(owner, repository, pattern, protected)` | signed | Protects or unprotects a full ref name (`refs/heads/main`) or a prefix ending in `/*` (`refs/heads/release/*`). A protected ref cannot be deleted and only fast-forwards. Idempotent; at most 100 patterns. |
+| `GetRepoAccess(owner, repository)` | session | Lists the collaborators (enabled users) and the protected patterns. |
+
+The CLI is `forgectl repo access|add-collaborator|remove-collaborator|protect|unprotect`.
+The owner may always push; nobody else may unless listed. A disabled
+collaborator stops being able to push at once.
+
 ## SSH keys and policy
 
 | Call | Kind | What it does |

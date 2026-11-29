@@ -158,6 +158,16 @@ func mutations() []mutation {
 				_, err := c.Admin.UnbindIdentity(ctx, &adminv1.UnbindIdentityRequest{Envelope: e})
 				return err
 			}},
+		{"SetCollaborator", adminv1.AdminService_SetCollaborator_FullMethodName, &adminv1.SetCollaboratorParams{Owner: "a", Repository: "r", Login: "b", Member: true},
+			func(c *adminclient.Client, e *adminv1.Envelope) error {
+				_, err := c.Admin.SetCollaborator(ctx, &adminv1.SetCollaboratorRequest{Envelope: e})
+				return err
+			}},
+		{"SetRefProtection", adminv1.AdminService_SetRefProtection_FullMethodName, &adminv1.SetRefProtectionParams{Owner: "a", Repository: "r", Pattern: "refs/heads/main", Protected: true},
+			func(c *adminclient.Client, e *adminv1.Envelope) error {
+				_, err := c.Admin.SetRefProtection(ctx, &adminv1.SetRefProtectionRequest{Envelope: e})
+				return err
+			}},
 	}
 }
 

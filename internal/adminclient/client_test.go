@@ -124,6 +124,20 @@ func (f *fakeForge) SetPolicy(_ context.Context, r *adminv1.SetPolicyRequest) (*
 	return &adminv1.SetPolicyResponse{}, nil
 }
 
+func (f *fakeForge) SetCollaborator(_ context.Context, r *adminv1.SetCollaboratorRequest) (*adminv1.SetCollaboratorResponse, error) {
+	if err := f.seen(r.Envelope); err != nil {
+		return nil, err
+	}
+	return &adminv1.SetCollaboratorResponse{}, nil
+}
+
+func (f *fakeForge) SetRefProtection(_ context.Context, r *adminv1.SetRefProtectionRequest) (*adminv1.SetRefProtectionResponse, error) {
+	if err := f.seen(r.Envelope); err != nil {
+		return nil, err
+	}
+	return &adminv1.SetRefProtectionResponse{}, nil
+}
+
 func (f *fakeForge) RevokeAdminCredential(_ context.Context, r *adminv1.RevokeAdminCredentialRequest) (*adminv1.RevokeAdminCredentialResponse, error) {
 	if err := f.seen(r.Envelope); err != nil {
 		return nil, err
@@ -365,6 +379,12 @@ func TestSignedCalls(t *testing.T) {
 		},
 		"SetOIDCClient": func(c *adminclient.Client) (any, error) {
 			return nil, c.SetOIDCClient(context.Background(), "https://i", "forge", "https://f/cb", []byte("s"))
+		},
+		"SetCollaborator": func(c *adminclient.Client) (any, error) {
+			return nil, c.SetCollaborator(context.Background(), "ada", "r", "bob", true)
+		},
+		"SetRefProtection": func(c *adminclient.Client) (any, error) {
+			return nil, c.SetRefProtection(context.Background(), "ada", "r", "refs/heads/main", true)
 		},
 		"SetPolicy": func(c *adminclient.Client) (any, error) {
 			return nil, c.SetPolicy(context.Background(), &adminv1.Policy{RequireSkSshKeys: true})

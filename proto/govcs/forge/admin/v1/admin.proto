@@ -55,6 +55,10 @@ service AdminService {
   rpc GetPolicy(GetPolicyRequest) returns (GetPolicyResponse);
   rpc SetPolicy(SetPolicyRequest) returns (SetPolicyResponse);
 
+  rpc GetRepoAccess(GetRepoAccessRequest) returns (GetRepoAccessResponse);
+  rpc SetCollaborator(SetCollaboratorRequest) returns (SetCollaboratorResponse);
+  rpc SetRefProtection(SetRefProtectionRequest) returns (SetRefProtectionResponse);
+
   rpc GetOIDCClient(GetOIDCClientRequest) returns (GetOIDCClientResponse);
   rpc SetOIDCClient(SetOIDCClientRequest) returns (SetOIDCClientResponse);
 }
@@ -271,6 +275,59 @@ message SetPolicyRequest {
 }
 
 message SetPolicyResponse {}
+
+// RepoAccess is who may push to a repository besides its owner, and which refs
+// are protected. The repository need not exist yet (it is created outside the
+// forge); the owner must be an enabled user.
+message RepoAccess {
+  string owner = 1;
+  string repository = 2;
+  // collaborators are logins that may push; the owner always may.
+  repeated string collaborators = 3;
+  // protected_refs are full ref names, or a prefix ending in "/*" (for example
+  // "refs/heads/main", "refs/heads/release/*"). A protected ref cannot be
+  // deleted and only fast-forwards.
+  repeated string protected_refs = 4;
+}
+
+message GetRepoAccessRequest {
+  bytes session_token = 1;
+  string owner = 2;
+  string repository = 3;
+}
+
+message GetRepoAccessResponse {
+  RepoAccess access = 1;
+}
+
+message SetCollaboratorParams {
+  string owner = 1;
+  string repository = 2;
+  string login = 3;
+  // member true grants push, false revokes it. Idempotent.
+  bool member = 4;
+}
+
+message SetCollaboratorRequest {
+  Envelope envelope = 1;
+}
+
+message SetCollaboratorResponse {}
+
+message SetRefProtectionParams {
+  string owner = 1;
+  string repository = 2;
+  // pattern is a full ref name under refs/, or such a prefix followed by "/*".
+  string pattern = 3;
+  // protected true protects, false lifts the protection. Idempotent.
+  bool protected = 4;
+}
+
+message SetRefProtectionRequest {
+  Envelope envelope = 1;
+}
+
+message SetRefProtectionResponse {}
 
 // OIDCClient is the forge's registration at the identity bridge, used for web
 // sign-in. The secret is never returned: only whether one is stored.

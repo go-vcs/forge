@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -44,8 +43,6 @@ var ErrBusy = errors.New("too many concurrent git sessions")
 // ErrPath is returned for a path that is not owner/name.
 var ErrPath = errors.New("invalid repository path")
 
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,99}$`)
-
 // Name identifies a repository.
 type Name struct{ Owner, Repo string }
 
@@ -65,7 +62,7 @@ func ParsePath(p string) (Name, error) {
 	if store.ValidLogin(owner) != nil {
 		return Name{}, fmt.Errorf("%w: owner", ErrPath)
 	}
-	if !nameRE.MatchString(repo) || strings.Contains(repo, "..") || strings.HasSuffix(repo, ".git") {
+	if store.ValidRepoName(repo) != nil {
 		return Name{}, fmt.Errorf("%w: name", ErrPath)
 	}
 	return Name{Owner: owner, Repo: repo}, nil

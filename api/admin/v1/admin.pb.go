@@ -2212,6 +2212,484 @@ func (*SetPolicyResponse) Descriptor() ([]byte, []int) {
 	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{44}
 }
 
+// RepoAccess is who may push to a repository besides its owner, and which refs
+// are protected. The repository need not exist yet (it is created outside the
+// forge); the owner must be an enabled user.
+type RepoAccess struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Owner      string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repository string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	// collaborators are logins that may push; the owner always may.
+	Collaborators []string `protobuf:"bytes,3,rep,name=collaborators,proto3" json:"collaborators,omitempty"`
+	// protected_refs are full ref names, or a prefix ending in "/*" (for example
+	// "refs/heads/main", "refs/heads/release/*"). A protected ref cannot be
+	// deleted and only fast-forwards.
+	ProtectedRefs []string `protobuf:"bytes,4,rep,name=protected_refs,json=protectedRefs,proto3" json:"protected_refs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepoAccess) Reset() {
+	*x = RepoAccess{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepoAccess) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepoAccess) ProtoMessage() {}
+
+func (x *RepoAccess) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepoAccess.ProtoReflect.Descriptor instead.
+func (*RepoAccess) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *RepoAccess) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *RepoAccess) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *RepoAccess) GetCollaborators() []string {
+	if x != nil {
+		return x.Collaborators
+	}
+	return nil
+}
+
+func (x *RepoAccess) GetProtectedRefs() []string {
+	if x != nil {
+		return x.ProtectedRefs
+	}
+	return nil
+}
+
+type GetRepoAccessRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionToken  []byte                 `protobuf:"bytes,1,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	Owner         string                 `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repository    string                 `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRepoAccessRequest) Reset() {
+	*x = GetRepoAccessRequest{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRepoAccessRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRepoAccessRequest) ProtoMessage() {}
+
+func (x *GetRepoAccessRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRepoAccessRequest.ProtoReflect.Descriptor instead.
+func (*GetRepoAccessRequest) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *GetRepoAccessRequest) GetSessionToken() []byte {
+	if x != nil {
+		return x.SessionToken
+	}
+	return nil
+}
+
+func (x *GetRepoAccessRequest) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *GetRepoAccessRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+type GetRepoAccessResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Access        *RepoAccess            `protobuf:"bytes,1,opt,name=access,proto3" json:"access,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRepoAccessResponse) Reset() {
+	*x = GetRepoAccessResponse{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRepoAccessResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRepoAccessResponse) ProtoMessage() {}
+
+func (x *GetRepoAccessResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRepoAccessResponse.ProtoReflect.Descriptor instead.
+func (*GetRepoAccessResponse) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *GetRepoAccessResponse) GetAccess() *RepoAccess {
+	if x != nil {
+		return x.Access
+	}
+	return nil
+}
+
+type SetCollaboratorParams struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Owner      string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repository string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Login      string                 `protobuf:"bytes,3,opt,name=login,proto3" json:"login,omitempty"`
+	// member true grants push, false revokes it. Idempotent.
+	Member        bool `protobuf:"varint,4,opt,name=member,proto3" json:"member,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCollaboratorParams) Reset() {
+	*x = SetCollaboratorParams{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCollaboratorParams) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCollaboratorParams) ProtoMessage() {}
+
+func (x *SetCollaboratorParams) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCollaboratorParams.ProtoReflect.Descriptor instead.
+func (*SetCollaboratorParams) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *SetCollaboratorParams) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *SetCollaboratorParams) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *SetCollaboratorParams) GetLogin() string {
+	if x != nil {
+		return x.Login
+	}
+	return ""
+}
+
+func (x *SetCollaboratorParams) GetMember() bool {
+	if x != nil {
+		return x.Member
+	}
+	return false
+}
+
+type SetCollaboratorRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Envelope      *Envelope              `protobuf:"bytes,1,opt,name=envelope,proto3" json:"envelope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCollaboratorRequest) Reset() {
+	*x = SetCollaboratorRequest{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCollaboratorRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCollaboratorRequest) ProtoMessage() {}
+
+func (x *SetCollaboratorRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCollaboratorRequest.ProtoReflect.Descriptor instead.
+func (*SetCollaboratorRequest) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *SetCollaboratorRequest) GetEnvelope() *Envelope {
+	if x != nil {
+		return x.Envelope
+	}
+	return nil
+}
+
+type SetCollaboratorResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetCollaboratorResponse) Reset() {
+	*x = SetCollaboratorResponse{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetCollaboratorResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetCollaboratorResponse) ProtoMessage() {}
+
+func (x *SetCollaboratorResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetCollaboratorResponse.ProtoReflect.Descriptor instead.
+func (*SetCollaboratorResponse) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{50}
+}
+
+type SetRefProtectionParams struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Owner      string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repository string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	// pattern is a full ref name under refs/, or such a prefix followed by "/*".
+	Pattern string `protobuf:"bytes,3,opt,name=pattern,proto3" json:"pattern,omitempty"`
+	// protected true protects, false lifts the protection. Idempotent.
+	Protected     bool `protobuf:"varint,4,opt,name=protected,proto3" json:"protected,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRefProtectionParams) Reset() {
+	*x = SetRefProtectionParams{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRefProtectionParams) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRefProtectionParams) ProtoMessage() {}
+
+func (x *SetRefProtectionParams) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRefProtectionParams.ProtoReflect.Descriptor instead.
+func (*SetRefProtectionParams) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *SetRefProtectionParams) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *SetRefProtectionParams) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *SetRefProtectionParams) GetPattern() string {
+	if x != nil {
+		return x.Pattern
+	}
+	return ""
+}
+
+func (x *SetRefProtectionParams) GetProtected() bool {
+	if x != nil {
+		return x.Protected
+	}
+	return false
+}
+
+type SetRefProtectionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Envelope      *Envelope              `protobuf:"bytes,1,opt,name=envelope,proto3" json:"envelope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRefProtectionRequest) Reset() {
+	*x = SetRefProtectionRequest{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRefProtectionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRefProtectionRequest) ProtoMessage() {}
+
+func (x *SetRefProtectionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRefProtectionRequest.ProtoReflect.Descriptor instead.
+func (*SetRefProtectionRequest) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *SetRefProtectionRequest) GetEnvelope() *Envelope {
+	if x != nil {
+		return x.Envelope
+	}
+	return nil
+}
+
+type SetRefProtectionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRefProtectionResponse) Reset() {
+	*x = SetRefProtectionResponse{}
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRefProtectionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRefProtectionResponse) ProtoMessage() {}
+
+func (x *SetRefProtectionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRefProtectionResponse.ProtoReflect.Descriptor instead.
+func (*SetRefProtectionResponse) Descriptor() ([]byte, []int) {
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{53}
+}
+
 // OIDCClient is the forge's registration at the identity bridge, used for web
 // sign-in. The secret is never returned: only whether one is stored.
 type OIDCClient struct {
@@ -2227,7 +2705,7 @@ type OIDCClient struct {
 
 func (x *OIDCClient) Reset() {
 	*x = OIDCClient{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[45]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2239,7 +2717,7 @@ func (x *OIDCClient) String() string {
 func (*OIDCClient) ProtoMessage() {}
 
 func (x *OIDCClient) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[45]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2252,7 +2730,7 @@ func (x *OIDCClient) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OIDCClient.ProtoReflect.Descriptor instead.
 func (*OIDCClient) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{45}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *OIDCClient) GetIssuer() string {
@@ -2299,7 +2777,7 @@ type GetOIDCClientRequest struct {
 
 func (x *GetOIDCClientRequest) Reset() {
 	*x = GetOIDCClientRequest{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[46]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2311,7 +2789,7 @@ func (x *GetOIDCClientRequest) String() string {
 func (*GetOIDCClientRequest) ProtoMessage() {}
 
 func (x *GetOIDCClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[46]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2324,7 +2802,7 @@ func (x *GetOIDCClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOIDCClientRequest.ProtoReflect.Descriptor instead.
 func (*GetOIDCClientRequest) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{46}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *GetOIDCClientRequest) GetSessionToken() []byte {
@@ -2344,7 +2822,7 @@ type GetOIDCClientResponse struct {
 
 func (x *GetOIDCClientResponse) Reset() {
 	*x = GetOIDCClientResponse{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[47]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2356,7 +2834,7 @@ func (x *GetOIDCClientResponse) String() string {
 func (*GetOIDCClientResponse) ProtoMessage() {}
 
 func (x *GetOIDCClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[47]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2369,7 +2847,7 @@ func (x *GetOIDCClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOIDCClientResponse.ProtoReflect.Descriptor instead.
 func (*GetOIDCClientResponse) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{47}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *GetOIDCClientResponse) GetClient() *OIDCClient {
@@ -2394,7 +2872,7 @@ type SetOIDCClientParams struct {
 
 func (x *SetOIDCClientParams) Reset() {
 	*x = SetOIDCClientParams{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[48]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2406,7 +2884,7 @@ func (x *SetOIDCClientParams) String() string {
 func (*SetOIDCClientParams) ProtoMessage() {}
 
 func (x *SetOIDCClientParams) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[48]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2419,7 +2897,7 @@ func (x *SetOIDCClientParams) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOIDCClientParams.ProtoReflect.Descriptor instead.
 func (*SetOIDCClientParams) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{48}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *SetOIDCClientParams) GetIssuer() string {
@@ -2459,7 +2937,7 @@ type SetOIDCClientRequest struct {
 
 func (x *SetOIDCClientRequest) Reset() {
 	*x = SetOIDCClientRequest{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[49]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2471,7 +2949,7 @@ func (x *SetOIDCClientRequest) String() string {
 func (*SetOIDCClientRequest) ProtoMessage() {}
 
 func (x *SetOIDCClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[49]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2484,7 +2962,7 @@ func (x *SetOIDCClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOIDCClientRequest.ProtoReflect.Descriptor instead.
 func (*SetOIDCClientRequest) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{49}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *SetOIDCClientRequest) GetEnvelope() *Envelope {
@@ -2502,7 +2980,7 @@ type SetOIDCClientResponse struct {
 
 func (x *SetOIDCClientResponse) Reset() {
 	*x = SetOIDCClientResponse{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[50]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2514,7 +2992,7 @@ func (x *SetOIDCClientResponse) String() string {
 func (*SetOIDCClientResponse) ProtoMessage() {}
 
 func (x *SetOIDCClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[50]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2527,7 +3005,7 @@ func (x *SetOIDCClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOIDCClientResponse.ProtoReflect.Descriptor instead.
 func (*SetOIDCClientResponse) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{50}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{59}
 }
 
 type BeginEnrolRequest struct {
@@ -2538,7 +3016,7 @@ type BeginEnrolRequest struct {
 
 func (x *BeginEnrolRequest) Reset() {
 	*x = BeginEnrolRequest{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[51]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2550,7 +3028,7 @@ func (x *BeginEnrolRequest) String() string {
 func (*BeginEnrolRequest) ProtoMessage() {}
 
 func (x *BeginEnrolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[51]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2563,7 +3041,7 @@ func (x *BeginEnrolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginEnrolRequest.ProtoReflect.Descriptor instead.
 func (*BeginEnrolRequest) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{51}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{60}
 }
 
 type BeginEnrolResponse struct {
@@ -2578,7 +3056,7 @@ type BeginEnrolResponse struct {
 
 func (x *BeginEnrolResponse) Reset() {
 	*x = BeginEnrolResponse{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[52]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2590,7 +3068,7 @@ func (x *BeginEnrolResponse) String() string {
 func (*BeginEnrolResponse) ProtoMessage() {}
 
 func (x *BeginEnrolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[52]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2603,7 +3081,7 @@ func (x *BeginEnrolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginEnrolResponse.ProtoReflect.Descriptor instead.
 func (*BeginEnrolResponse) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{52}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *BeginEnrolResponse) GetRpId() string {
@@ -2650,7 +3128,7 @@ type FinishEnrolRequest struct {
 
 func (x *FinishEnrolRequest) Reset() {
 	*x = FinishEnrolRequest{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[53]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2662,7 +3140,7 @@ func (x *FinishEnrolRequest) String() string {
 func (*FinishEnrolRequest) ProtoMessage() {}
 
 func (x *FinishEnrolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[53]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2675,7 +3153,7 @@ func (x *FinishEnrolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishEnrolRequest.ProtoReflect.Descriptor instead.
 func (*FinishEnrolRequest) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{53}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *FinishEnrolRequest) GetChallenge() []byte {
@@ -2722,7 +3200,7 @@ type FinishEnrolResponse struct {
 
 func (x *FinishEnrolResponse) Reset() {
 	*x = FinishEnrolResponse{}
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[54]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2734,7 +3212,7 @@ func (x *FinishEnrolResponse) String() string {
 func (*FinishEnrolResponse) ProtoMessage() {}
 
 func (x *FinishEnrolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[54]
+	mi := &file_govcs_forge_admin_v1_admin_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2747,7 +3225,7 @@ func (x *FinishEnrolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishEnrolResponse.ProtoReflect.Descriptor instead.
 func (*FinishEnrolResponse) Descriptor() ([]byte, []int) {
-	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{54}
+	return file_govcs_forge_admin_v1_admin_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *FinishEnrolResponse) GetCredential() *AdminCredential {
@@ -2885,7 +3363,43 @@ const file_govcs_forge_admin_v1_admin_proto_rawDesc = "" +
 	"\x06policy\x18\x01 \x01(\v2\x1c.govcs.forge.admin.v1.PolicyR\x06policy\"N\n" +
 	"\x10SetPolicyRequest\x12:\n" +
 	"\benvelope\x18\x01 \x01(\v2\x1e.govcs.forge.admin.v1.EnvelopeR\benvelope\"\x13\n" +
-	"\x11SetPolicyResponse\"\xbe\x01\n" +
+	"\x11SetPolicyResponse\"\x8f\x01\n" +
+	"\n" +
+	"RepoAccess\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12$\n" +
+	"\rcollaborators\x18\x03 \x03(\tR\rcollaborators\x12%\n" +
+	"\x0eprotected_refs\x18\x04 \x03(\tR\rprotectedRefs\"q\n" +
+	"\x14GetRepoAccessRequest\x12#\n" +
+	"\rsession_token\x18\x01 \x01(\fR\fsessionToken\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\"Q\n" +
+	"\x15GetRepoAccessResponse\x128\n" +
+	"\x06access\x18\x01 \x01(\v2 .govcs.forge.admin.v1.RepoAccessR\x06access\"{\n" +
+	"\x15SetCollaboratorParams\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12\x14\n" +
+	"\x05login\x18\x03 \x01(\tR\x05login\x12\x16\n" +
+	"\x06member\x18\x04 \x01(\bR\x06member\"T\n" +
+	"\x16SetCollaboratorRequest\x12:\n" +
+	"\benvelope\x18\x01 \x01(\v2\x1e.govcs.forge.admin.v1.EnvelopeR\benvelope\"\x19\n" +
+	"\x17SetCollaboratorResponse\"\x86\x01\n" +
+	"\x16SetRefProtectionParams\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12\x18\n" +
+	"\apattern\x18\x03 \x01(\tR\apattern\x12\x1c\n" +
+	"\tprotected\x18\x04 \x01(\bR\tprotected\"U\n" +
+	"\x17SetRefProtectionRequest\x12:\n" +
+	"\benvelope\x18\x01 \x01(\v2\x1e.govcs.forge.admin.v1.EnvelopeR\benvelope\"\x1a\n" +
+	"\x18SetRefProtectionResponse\"\xbe\x01\n" +
 	"\n" +
 	"OIDCClient\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x12\x1b\n" +
@@ -2924,7 +3438,7 @@ const file_govcs_forge_admin_v1_admin_proto_rawDesc = "" +
 	"\x13FinishEnrolResponse\x12E\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\v2%.govcs.forge.admin.v1.AdminCredentialR\n" +
-	"credential2\xec\r\n" +
+	"credential2\xb9\x10\n" +
 	"\fAdminService\x12Y\n" +
 	"\bGetNonce\x12%.govcs.forge.admin.v1.GetNonceRequest\x1a&.govcs.forge.admin.v1.GetNonceResponse\x12b\n" +
 	"\vOpenSession\x12(.govcs.forge.admin.v1.OpenSessionRequest\x1a).govcs.forge.admin.v1.OpenSessionResponse\x12}\n" +
@@ -2942,6 +3456,9 @@ const file_govcs_forge_admin_v1_admin_proto_rawDesc = "" +
 	"\fRemoveSSHKey\x12).govcs.forge.admin.v1.RemoveSSHKeyRequest\x1a*.govcs.forge.admin.v1.RemoveSSHKeyResponse\x12\\\n" +
 	"\tGetPolicy\x12&.govcs.forge.admin.v1.GetPolicyRequest\x1a'.govcs.forge.admin.v1.GetPolicyResponse\x12\\\n" +
 	"\tSetPolicy\x12&.govcs.forge.admin.v1.SetPolicyRequest\x1a'.govcs.forge.admin.v1.SetPolicyResponse\x12h\n" +
+	"\rGetRepoAccess\x12*.govcs.forge.admin.v1.GetRepoAccessRequest\x1a+.govcs.forge.admin.v1.GetRepoAccessResponse\x12n\n" +
+	"\x0fSetCollaborator\x12,.govcs.forge.admin.v1.SetCollaboratorRequest\x1a-.govcs.forge.admin.v1.SetCollaboratorResponse\x12q\n" +
+	"\x10SetRefProtection\x12-.govcs.forge.admin.v1.SetRefProtectionRequest\x1a..govcs.forge.admin.v1.SetRefProtectionResponse\x12h\n" +
 	"\rGetOIDCClient\x12*.govcs.forge.admin.v1.GetOIDCClientRequest\x1a+.govcs.forge.admin.v1.GetOIDCClientResponse\x12h\n" +
 	"\rSetOIDCClient\x12*.govcs.forge.admin.v1.SetOIDCClientRequest\x1a+.govcs.forge.admin.v1.SetOIDCClientResponse2\xd3\x01\n" +
 	"\fEnrolService\x12_\n" +
@@ -2961,7 +3478,7 @@ func file_govcs_forge_admin_v1_admin_proto_rawDescGZIP() []byte {
 	return file_govcs_forge_admin_v1_admin_proto_rawDescData
 }
 
-var file_govcs_forge_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
+var file_govcs_forge_admin_v1_admin_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_govcs_forge_admin_v1_admin_proto_goTypes = []any{
 	(*Envelope)(nil),                      // 0: govcs.forge.admin.v1.Envelope
 	(*GetNonceRequest)(nil),               // 1: govcs.forge.admin.v1.GetNonceRequest
@@ -3008,38 +3525,47 @@ var file_govcs_forge_admin_v1_admin_proto_goTypes = []any{
 	(*SetPolicyParams)(nil),               // 42: govcs.forge.admin.v1.SetPolicyParams
 	(*SetPolicyRequest)(nil),              // 43: govcs.forge.admin.v1.SetPolicyRequest
 	(*SetPolicyResponse)(nil),             // 44: govcs.forge.admin.v1.SetPolicyResponse
-	(*OIDCClient)(nil),                    // 45: govcs.forge.admin.v1.OIDCClient
-	(*GetOIDCClientRequest)(nil),          // 46: govcs.forge.admin.v1.GetOIDCClientRequest
-	(*GetOIDCClientResponse)(nil),         // 47: govcs.forge.admin.v1.GetOIDCClientResponse
-	(*SetOIDCClientParams)(nil),           // 48: govcs.forge.admin.v1.SetOIDCClientParams
-	(*SetOIDCClientRequest)(nil),          // 49: govcs.forge.admin.v1.SetOIDCClientRequest
-	(*SetOIDCClientResponse)(nil),         // 50: govcs.forge.admin.v1.SetOIDCClientResponse
-	(*BeginEnrolRequest)(nil),             // 51: govcs.forge.admin.v1.BeginEnrolRequest
-	(*BeginEnrolResponse)(nil),            // 52: govcs.forge.admin.v1.BeginEnrolResponse
-	(*FinishEnrolRequest)(nil),            // 53: govcs.forge.admin.v1.FinishEnrolRequest
-	(*FinishEnrolResponse)(nil),           // 54: govcs.forge.admin.v1.FinishEnrolResponse
-	(*timestamppb.Timestamp)(nil),         // 55: google.protobuf.Timestamp
+	(*RepoAccess)(nil),                    // 45: govcs.forge.admin.v1.RepoAccess
+	(*GetRepoAccessRequest)(nil),          // 46: govcs.forge.admin.v1.GetRepoAccessRequest
+	(*GetRepoAccessResponse)(nil),         // 47: govcs.forge.admin.v1.GetRepoAccessResponse
+	(*SetCollaboratorParams)(nil),         // 48: govcs.forge.admin.v1.SetCollaboratorParams
+	(*SetCollaboratorRequest)(nil),        // 49: govcs.forge.admin.v1.SetCollaboratorRequest
+	(*SetCollaboratorResponse)(nil),       // 50: govcs.forge.admin.v1.SetCollaboratorResponse
+	(*SetRefProtectionParams)(nil),        // 51: govcs.forge.admin.v1.SetRefProtectionParams
+	(*SetRefProtectionRequest)(nil),       // 52: govcs.forge.admin.v1.SetRefProtectionRequest
+	(*SetRefProtectionResponse)(nil),      // 53: govcs.forge.admin.v1.SetRefProtectionResponse
+	(*OIDCClient)(nil),                    // 54: govcs.forge.admin.v1.OIDCClient
+	(*GetOIDCClientRequest)(nil),          // 55: govcs.forge.admin.v1.GetOIDCClientRequest
+	(*GetOIDCClientResponse)(nil),         // 56: govcs.forge.admin.v1.GetOIDCClientResponse
+	(*SetOIDCClientParams)(nil),           // 57: govcs.forge.admin.v1.SetOIDCClientParams
+	(*SetOIDCClientRequest)(nil),          // 58: govcs.forge.admin.v1.SetOIDCClientRequest
+	(*SetOIDCClientResponse)(nil),         // 59: govcs.forge.admin.v1.SetOIDCClientResponse
+	(*BeginEnrolRequest)(nil),             // 60: govcs.forge.admin.v1.BeginEnrolRequest
+	(*BeginEnrolResponse)(nil),            // 61: govcs.forge.admin.v1.BeginEnrolResponse
+	(*FinishEnrolRequest)(nil),            // 62: govcs.forge.admin.v1.FinishEnrolRequest
+	(*FinishEnrolResponse)(nil),           // 63: govcs.forge.admin.v1.FinishEnrolResponse
+	(*timestamppb.Timestamp)(nil),         // 64: google.protobuf.Timestamp
 }
 var file_govcs_forge_admin_v1_admin_proto_depIdxs = []int32{
-	55, // 0: govcs.forge.admin.v1.GetNonceResponse.expires_at:type_name -> google.protobuf.Timestamp
+	64, // 0: govcs.forge.admin.v1.GetNonceResponse.expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: govcs.forge.admin.v1.OpenSessionRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
-	55, // 2: govcs.forge.admin.v1.OpenSessionResponse.expires_at:type_name -> google.protobuf.Timestamp
-	55, // 3: govcs.forge.admin.v1.AdminCredential.created_at:type_name -> google.protobuf.Timestamp
-	55, // 4: govcs.forge.admin.v1.AdminCredential.revoked_at:type_name -> google.protobuf.Timestamp
+	64, // 2: govcs.forge.admin.v1.OpenSessionResponse.expires_at:type_name -> google.protobuf.Timestamp
+	64, // 3: govcs.forge.admin.v1.AdminCredential.created_at:type_name -> google.protobuf.Timestamp
+	64, // 4: govcs.forge.admin.v1.AdminCredential.revoked_at:type_name -> google.protobuf.Timestamp
 	6,  // 5: govcs.forge.admin.v1.ListAdminCredentialsResponse.credentials:type_name -> govcs.forge.admin.v1.AdminCredential
 	0,  // 6: govcs.forge.admin.v1.RevokeAdminCredentialRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
-	55, // 7: govcs.forge.admin.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	55, // 8: govcs.forge.admin.v1.User.disabled_at:type_name -> google.protobuf.Timestamp
+	64, // 7: govcs.forge.admin.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	64, // 8: govcs.forge.admin.v1.User.disabled_at:type_name -> google.protobuf.Timestamp
 	0,  // 9: govcs.forge.admin.v1.CreateUserRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
 	12, // 10: govcs.forge.admin.v1.CreateUserResponse.user:type_name -> govcs.forge.admin.v1.User
 	12, // 11: govcs.forge.admin.v1.ListUsersResponse.users:type_name -> govcs.forge.admin.v1.User
 	0,  // 12: govcs.forge.admin.v1.DisableUserRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
-	55, // 13: govcs.forge.admin.v1.Identity.created_at:type_name -> google.protobuf.Timestamp
+	64, // 13: govcs.forge.admin.v1.Identity.created_at:type_name -> google.protobuf.Timestamp
 	0,  // 14: govcs.forge.admin.v1.BindIdentityRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
 	21, // 15: govcs.forge.admin.v1.BindIdentityResponse.identity:type_name -> govcs.forge.admin.v1.Identity
 	21, // 16: govcs.forge.admin.v1.ListIdentitiesResponse.identities:type_name -> govcs.forge.admin.v1.Identity
 	0,  // 17: govcs.forge.admin.v1.UnbindIdentityRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
-	55, // 18: govcs.forge.admin.v1.SSHKey.created_at:type_name -> google.protobuf.Timestamp
+	64, // 18: govcs.forge.admin.v1.SSHKey.created_at:type_name -> google.protobuf.Timestamp
 	0,  // 19: govcs.forge.admin.v1.AddSSHKeyRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
 	30, // 20: govcs.forge.admin.v1.AddSSHKeyResponse.key:type_name -> govcs.forge.admin.v1.SSHKey
 	30, // 21: govcs.forge.admin.v1.ListSSHKeysResponse.keys:type_name -> govcs.forge.admin.v1.SSHKey
@@ -3047,54 +3573,63 @@ var file_govcs_forge_admin_v1_admin_proto_depIdxs = []int32{
 	39, // 23: govcs.forge.admin.v1.GetPolicyResponse.policy:type_name -> govcs.forge.admin.v1.Policy
 	39, // 24: govcs.forge.admin.v1.SetPolicyParams.policy:type_name -> govcs.forge.admin.v1.Policy
 	0,  // 25: govcs.forge.admin.v1.SetPolicyRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
-	55, // 26: govcs.forge.admin.v1.OIDCClient.updated_at:type_name -> google.protobuf.Timestamp
-	45, // 27: govcs.forge.admin.v1.GetOIDCClientResponse.client:type_name -> govcs.forge.admin.v1.OIDCClient
-	0,  // 28: govcs.forge.admin.v1.SetOIDCClientRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
-	55, // 29: govcs.forge.admin.v1.BeginEnrolResponse.expires_at:type_name -> google.protobuf.Timestamp
-	6,  // 30: govcs.forge.admin.v1.FinishEnrolResponse.credential:type_name -> govcs.forge.admin.v1.AdminCredential
-	1,  // 31: govcs.forge.admin.v1.AdminService.GetNonce:input_type -> govcs.forge.admin.v1.GetNonceRequest
-	4,  // 32: govcs.forge.admin.v1.AdminService.OpenSession:input_type -> govcs.forge.admin.v1.OpenSessionRequest
-	7,  // 33: govcs.forge.admin.v1.AdminService.ListAdminCredentials:input_type -> govcs.forge.admin.v1.ListAdminCredentialsRequest
-	10, // 34: govcs.forge.admin.v1.AdminService.RevokeAdminCredential:input_type -> govcs.forge.admin.v1.RevokeAdminCredentialRequest
-	14, // 35: govcs.forge.admin.v1.AdminService.CreateUser:input_type -> govcs.forge.admin.v1.CreateUserRequest
-	16, // 36: govcs.forge.admin.v1.AdminService.ListUsers:input_type -> govcs.forge.admin.v1.ListUsersRequest
-	19, // 37: govcs.forge.admin.v1.AdminService.DisableUser:input_type -> govcs.forge.admin.v1.DisableUserRequest
-	23, // 38: govcs.forge.admin.v1.AdminService.BindIdentity:input_type -> govcs.forge.admin.v1.BindIdentityRequest
-	25, // 39: govcs.forge.admin.v1.AdminService.ListIdentities:input_type -> govcs.forge.admin.v1.ListIdentitiesRequest
-	28, // 40: govcs.forge.admin.v1.AdminService.UnbindIdentity:input_type -> govcs.forge.admin.v1.UnbindIdentityRequest
-	34, // 41: govcs.forge.admin.v1.AdminService.ListSSHKeys:input_type -> govcs.forge.admin.v1.ListSSHKeysRequest
-	32, // 42: govcs.forge.admin.v1.AdminService.AddSSHKey:input_type -> govcs.forge.admin.v1.AddSSHKeyRequest
-	37, // 43: govcs.forge.admin.v1.AdminService.RemoveSSHKey:input_type -> govcs.forge.admin.v1.RemoveSSHKeyRequest
-	40, // 44: govcs.forge.admin.v1.AdminService.GetPolicy:input_type -> govcs.forge.admin.v1.GetPolicyRequest
-	43, // 45: govcs.forge.admin.v1.AdminService.SetPolicy:input_type -> govcs.forge.admin.v1.SetPolicyRequest
-	46, // 46: govcs.forge.admin.v1.AdminService.GetOIDCClient:input_type -> govcs.forge.admin.v1.GetOIDCClientRequest
-	49, // 47: govcs.forge.admin.v1.AdminService.SetOIDCClient:input_type -> govcs.forge.admin.v1.SetOIDCClientRequest
-	51, // 48: govcs.forge.admin.v1.EnrolService.BeginEnrol:input_type -> govcs.forge.admin.v1.BeginEnrolRequest
-	53, // 49: govcs.forge.admin.v1.EnrolService.FinishEnrol:input_type -> govcs.forge.admin.v1.FinishEnrolRequest
-	2,  // 50: govcs.forge.admin.v1.AdminService.GetNonce:output_type -> govcs.forge.admin.v1.GetNonceResponse
-	5,  // 51: govcs.forge.admin.v1.AdminService.OpenSession:output_type -> govcs.forge.admin.v1.OpenSessionResponse
-	8,  // 52: govcs.forge.admin.v1.AdminService.ListAdminCredentials:output_type -> govcs.forge.admin.v1.ListAdminCredentialsResponse
-	11, // 53: govcs.forge.admin.v1.AdminService.RevokeAdminCredential:output_type -> govcs.forge.admin.v1.RevokeAdminCredentialResponse
-	15, // 54: govcs.forge.admin.v1.AdminService.CreateUser:output_type -> govcs.forge.admin.v1.CreateUserResponse
-	17, // 55: govcs.forge.admin.v1.AdminService.ListUsers:output_type -> govcs.forge.admin.v1.ListUsersResponse
-	20, // 56: govcs.forge.admin.v1.AdminService.DisableUser:output_type -> govcs.forge.admin.v1.DisableUserResponse
-	24, // 57: govcs.forge.admin.v1.AdminService.BindIdentity:output_type -> govcs.forge.admin.v1.BindIdentityResponse
-	26, // 58: govcs.forge.admin.v1.AdminService.ListIdentities:output_type -> govcs.forge.admin.v1.ListIdentitiesResponse
-	29, // 59: govcs.forge.admin.v1.AdminService.UnbindIdentity:output_type -> govcs.forge.admin.v1.UnbindIdentityResponse
-	35, // 60: govcs.forge.admin.v1.AdminService.ListSSHKeys:output_type -> govcs.forge.admin.v1.ListSSHKeysResponse
-	33, // 61: govcs.forge.admin.v1.AdminService.AddSSHKey:output_type -> govcs.forge.admin.v1.AddSSHKeyResponse
-	38, // 62: govcs.forge.admin.v1.AdminService.RemoveSSHKey:output_type -> govcs.forge.admin.v1.RemoveSSHKeyResponse
-	41, // 63: govcs.forge.admin.v1.AdminService.GetPolicy:output_type -> govcs.forge.admin.v1.GetPolicyResponse
-	44, // 64: govcs.forge.admin.v1.AdminService.SetPolicy:output_type -> govcs.forge.admin.v1.SetPolicyResponse
-	47, // 65: govcs.forge.admin.v1.AdminService.GetOIDCClient:output_type -> govcs.forge.admin.v1.GetOIDCClientResponse
-	50, // 66: govcs.forge.admin.v1.AdminService.SetOIDCClient:output_type -> govcs.forge.admin.v1.SetOIDCClientResponse
-	52, // 67: govcs.forge.admin.v1.EnrolService.BeginEnrol:output_type -> govcs.forge.admin.v1.BeginEnrolResponse
-	54, // 68: govcs.forge.admin.v1.EnrolService.FinishEnrol:output_type -> govcs.forge.admin.v1.FinishEnrolResponse
-	50, // [50:69] is the sub-list for method output_type
-	31, // [31:50] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	45, // 26: govcs.forge.admin.v1.GetRepoAccessResponse.access:type_name -> govcs.forge.admin.v1.RepoAccess
+	0,  // 27: govcs.forge.admin.v1.SetCollaboratorRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
+	0,  // 28: govcs.forge.admin.v1.SetRefProtectionRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
+	64, // 29: govcs.forge.admin.v1.OIDCClient.updated_at:type_name -> google.protobuf.Timestamp
+	54, // 30: govcs.forge.admin.v1.GetOIDCClientResponse.client:type_name -> govcs.forge.admin.v1.OIDCClient
+	0,  // 31: govcs.forge.admin.v1.SetOIDCClientRequest.envelope:type_name -> govcs.forge.admin.v1.Envelope
+	64, // 32: govcs.forge.admin.v1.BeginEnrolResponse.expires_at:type_name -> google.protobuf.Timestamp
+	6,  // 33: govcs.forge.admin.v1.FinishEnrolResponse.credential:type_name -> govcs.forge.admin.v1.AdminCredential
+	1,  // 34: govcs.forge.admin.v1.AdminService.GetNonce:input_type -> govcs.forge.admin.v1.GetNonceRequest
+	4,  // 35: govcs.forge.admin.v1.AdminService.OpenSession:input_type -> govcs.forge.admin.v1.OpenSessionRequest
+	7,  // 36: govcs.forge.admin.v1.AdminService.ListAdminCredentials:input_type -> govcs.forge.admin.v1.ListAdminCredentialsRequest
+	10, // 37: govcs.forge.admin.v1.AdminService.RevokeAdminCredential:input_type -> govcs.forge.admin.v1.RevokeAdminCredentialRequest
+	14, // 38: govcs.forge.admin.v1.AdminService.CreateUser:input_type -> govcs.forge.admin.v1.CreateUserRequest
+	16, // 39: govcs.forge.admin.v1.AdminService.ListUsers:input_type -> govcs.forge.admin.v1.ListUsersRequest
+	19, // 40: govcs.forge.admin.v1.AdminService.DisableUser:input_type -> govcs.forge.admin.v1.DisableUserRequest
+	23, // 41: govcs.forge.admin.v1.AdminService.BindIdentity:input_type -> govcs.forge.admin.v1.BindIdentityRequest
+	25, // 42: govcs.forge.admin.v1.AdminService.ListIdentities:input_type -> govcs.forge.admin.v1.ListIdentitiesRequest
+	28, // 43: govcs.forge.admin.v1.AdminService.UnbindIdentity:input_type -> govcs.forge.admin.v1.UnbindIdentityRequest
+	34, // 44: govcs.forge.admin.v1.AdminService.ListSSHKeys:input_type -> govcs.forge.admin.v1.ListSSHKeysRequest
+	32, // 45: govcs.forge.admin.v1.AdminService.AddSSHKey:input_type -> govcs.forge.admin.v1.AddSSHKeyRequest
+	37, // 46: govcs.forge.admin.v1.AdminService.RemoveSSHKey:input_type -> govcs.forge.admin.v1.RemoveSSHKeyRequest
+	40, // 47: govcs.forge.admin.v1.AdminService.GetPolicy:input_type -> govcs.forge.admin.v1.GetPolicyRequest
+	43, // 48: govcs.forge.admin.v1.AdminService.SetPolicy:input_type -> govcs.forge.admin.v1.SetPolicyRequest
+	46, // 49: govcs.forge.admin.v1.AdminService.GetRepoAccess:input_type -> govcs.forge.admin.v1.GetRepoAccessRequest
+	49, // 50: govcs.forge.admin.v1.AdminService.SetCollaborator:input_type -> govcs.forge.admin.v1.SetCollaboratorRequest
+	52, // 51: govcs.forge.admin.v1.AdminService.SetRefProtection:input_type -> govcs.forge.admin.v1.SetRefProtectionRequest
+	55, // 52: govcs.forge.admin.v1.AdminService.GetOIDCClient:input_type -> govcs.forge.admin.v1.GetOIDCClientRequest
+	58, // 53: govcs.forge.admin.v1.AdminService.SetOIDCClient:input_type -> govcs.forge.admin.v1.SetOIDCClientRequest
+	60, // 54: govcs.forge.admin.v1.EnrolService.BeginEnrol:input_type -> govcs.forge.admin.v1.BeginEnrolRequest
+	62, // 55: govcs.forge.admin.v1.EnrolService.FinishEnrol:input_type -> govcs.forge.admin.v1.FinishEnrolRequest
+	2,  // 56: govcs.forge.admin.v1.AdminService.GetNonce:output_type -> govcs.forge.admin.v1.GetNonceResponse
+	5,  // 57: govcs.forge.admin.v1.AdminService.OpenSession:output_type -> govcs.forge.admin.v1.OpenSessionResponse
+	8,  // 58: govcs.forge.admin.v1.AdminService.ListAdminCredentials:output_type -> govcs.forge.admin.v1.ListAdminCredentialsResponse
+	11, // 59: govcs.forge.admin.v1.AdminService.RevokeAdminCredential:output_type -> govcs.forge.admin.v1.RevokeAdminCredentialResponse
+	15, // 60: govcs.forge.admin.v1.AdminService.CreateUser:output_type -> govcs.forge.admin.v1.CreateUserResponse
+	17, // 61: govcs.forge.admin.v1.AdminService.ListUsers:output_type -> govcs.forge.admin.v1.ListUsersResponse
+	20, // 62: govcs.forge.admin.v1.AdminService.DisableUser:output_type -> govcs.forge.admin.v1.DisableUserResponse
+	24, // 63: govcs.forge.admin.v1.AdminService.BindIdentity:output_type -> govcs.forge.admin.v1.BindIdentityResponse
+	26, // 64: govcs.forge.admin.v1.AdminService.ListIdentities:output_type -> govcs.forge.admin.v1.ListIdentitiesResponse
+	29, // 65: govcs.forge.admin.v1.AdminService.UnbindIdentity:output_type -> govcs.forge.admin.v1.UnbindIdentityResponse
+	35, // 66: govcs.forge.admin.v1.AdminService.ListSSHKeys:output_type -> govcs.forge.admin.v1.ListSSHKeysResponse
+	33, // 67: govcs.forge.admin.v1.AdminService.AddSSHKey:output_type -> govcs.forge.admin.v1.AddSSHKeyResponse
+	38, // 68: govcs.forge.admin.v1.AdminService.RemoveSSHKey:output_type -> govcs.forge.admin.v1.RemoveSSHKeyResponse
+	41, // 69: govcs.forge.admin.v1.AdminService.GetPolicy:output_type -> govcs.forge.admin.v1.GetPolicyResponse
+	44, // 70: govcs.forge.admin.v1.AdminService.SetPolicy:output_type -> govcs.forge.admin.v1.SetPolicyResponse
+	47, // 71: govcs.forge.admin.v1.AdminService.GetRepoAccess:output_type -> govcs.forge.admin.v1.GetRepoAccessResponse
+	50, // 72: govcs.forge.admin.v1.AdminService.SetCollaborator:output_type -> govcs.forge.admin.v1.SetCollaboratorResponse
+	53, // 73: govcs.forge.admin.v1.AdminService.SetRefProtection:output_type -> govcs.forge.admin.v1.SetRefProtectionResponse
+	56, // 74: govcs.forge.admin.v1.AdminService.GetOIDCClient:output_type -> govcs.forge.admin.v1.GetOIDCClientResponse
+	59, // 75: govcs.forge.admin.v1.AdminService.SetOIDCClient:output_type -> govcs.forge.admin.v1.SetOIDCClientResponse
+	61, // 76: govcs.forge.admin.v1.EnrolService.BeginEnrol:output_type -> govcs.forge.admin.v1.BeginEnrolResponse
+	63, // 77: govcs.forge.admin.v1.EnrolService.FinishEnrol:output_type -> govcs.forge.admin.v1.FinishEnrolResponse
+	56, // [56:78] is the sub-list for method output_type
+	34, // [34:56] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_govcs_forge_admin_v1_admin_proto_init() }
@@ -3108,7 +3643,7 @@ func file_govcs_forge_admin_v1_admin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_govcs_forge_admin_v1_admin_proto_rawDesc), len(file_govcs_forge_admin_v1_admin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   55,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

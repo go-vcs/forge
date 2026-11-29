@@ -41,6 +41,9 @@ const (
 	AdminService_RemoveSSHKey_FullMethodName          = "/govcs.forge.admin.v1.AdminService/RemoveSSHKey"
 	AdminService_GetPolicy_FullMethodName             = "/govcs.forge.admin.v1.AdminService/GetPolicy"
 	AdminService_SetPolicy_FullMethodName             = "/govcs.forge.admin.v1.AdminService/SetPolicy"
+	AdminService_GetRepoAccess_FullMethodName         = "/govcs.forge.admin.v1.AdminService/GetRepoAccess"
+	AdminService_SetCollaborator_FullMethodName       = "/govcs.forge.admin.v1.AdminService/SetCollaborator"
+	AdminService_SetRefProtection_FullMethodName      = "/govcs.forge.admin.v1.AdminService/SetRefProtection"
 	AdminService_GetOIDCClient_FullMethodName         = "/govcs.forge.admin.v1.AdminService/GetOIDCClient"
 	AdminService_SetOIDCClient_FullMethodName         = "/govcs.forge.admin.v1.AdminService/SetOIDCClient"
 )
@@ -68,6 +71,9 @@ type AdminServiceClient interface {
 	RemoveSSHKey(ctx context.Context, in *RemoveSSHKeyRequest, opts ...grpc.CallOption) (*RemoveSSHKeyResponse, error)
 	GetPolicy(ctx context.Context, in *GetPolicyRequest, opts ...grpc.CallOption) (*GetPolicyResponse, error)
 	SetPolicy(ctx context.Context, in *SetPolicyRequest, opts ...grpc.CallOption) (*SetPolicyResponse, error)
+	GetRepoAccess(ctx context.Context, in *GetRepoAccessRequest, opts ...grpc.CallOption) (*GetRepoAccessResponse, error)
+	SetCollaborator(ctx context.Context, in *SetCollaboratorRequest, opts ...grpc.CallOption) (*SetCollaboratorResponse, error)
+	SetRefProtection(ctx context.Context, in *SetRefProtectionRequest, opts ...grpc.CallOption) (*SetRefProtectionResponse, error)
 	GetOIDCClient(ctx context.Context, in *GetOIDCClientRequest, opts ...grpc.CallOption) (*GetOIDCClientResponse, error)
 	SetOIDCClient(ctx context.Context, in *SetOIDCClientRequest, opts ...grpc.CallOption) (*SetOIDCClientResponse, error)
 }
@@ -230,6 +236,36 @@ func (c *adminServiceClient) SetPolicy(ctx context.Context, in *SetPolicyRequest
 	return out, nil
 }
 
+func (c *adminServiceClient) GetRepoAccess(ctx context.Context, in *GetRepoAccessRequest, opts ...grpc.CallOption) (*GetRepoAccessResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRepoAccessResponse)
+	err := c.cc.Invoke(ctx, AdminService_GetRepoAccess_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) SetCollaborator(ctx context.Context, in *SetCollaboratorRequest, opts ...grpc.CallOption) (*SetCollaboratorResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetCollaboratorResponse)
+	err := c.cc.Invoke(ctx, AdminService_SetCollaborator_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *adminServiceClient) SetRefProtection(ctx context.Context, in *SetRefProtectionRequest, opts ...grpc.CallOption) (*SetRefProtectionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetRefProtectionResponse)
+	err := c.cc.Invoke(ctx, AdminService_SetRefProtection_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *adminServiceClient) GetOIDCClient(ctx context.Context, in *GetOIDCClientRequest, opts ...grpc.CallOption) (*GetOIDCClientResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetOIDCClientResponse)
@@ -273,6 +309,9 @@ type AdminServiceServer interface {
 	RemoveSSHKey(context.Context, *RemoveSSHKeyRequest) (*RemoveSSHKeyResponse, error)
 	GetPolicy(context.Context, *GetPolicyRequest) (*GetPolicyResponse, error)
 	SetPolicy(context.Context, *SetPolicyRequest) (*SetPolicyResponse, error)
+	GetRepoAccess(context.Context, *GetRepoAccessRequest) (*GetRepoAccessResponse, error)
+	SetCollaborator(context.Context, *SetCollaboratorRequest) (*SetCollaboratorResponse, error)
+	SetRefProtection(context.Context, *SetRefProtectionRequest) (*SetRefProtectionResponse, error)
 	GetOIDCClient(context.Context, *GetOIDCClientRequest) (*GetOIDCClientResponse, error)
 	SetOIDCClient(context.Context, *SetOIDCClientRequest) (*SetOIDCClientResponse, error)
 	mustEmbedUnimplementedAdminServiceServer()
@@ -329,6 +368,15 @@ func (UnimplementedAdminServiceServer) GetPolicy(context.Context, *GetPolicyRequ
 }
 func (UnimplementedAdminServiceServer) SetPolicy(context.Context, *SetPolicyRequest) (*SetPolicyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetPolicy not implemented")
+}
+func (UnimplementedAdminServiceServer) GetRepoAccess(context.Context, *GetRepoAccessRequest) (*GetRepoAccessResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRepoAccess not implemented")
+}
+func (UnimplementedAdminServiceServer) SetCollaborator(context.Context, *SetCollaboratorRequest) (*SetCollaboratorResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetCollaborator not implemented")
+}
+func (UnimplementedAdminServiceServer) SetRefProtection(context.Context, *SetRefProtectionRequest) (*SetRefProtectionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetRefProtection not implemented")
 }
 func (UnimplementedAdminServiceServer) GetOIDCClient(context.Context, *GetOIDCClientRequest) (*GetOIDCClientResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetOIDCClient not implemented")
@@ -627,6 +675,60 @@ func _AdminService_SetPolicy_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AdminService_GetRepoAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRepoAccessRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).GetRepoAccess(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_GetRepoAccess_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).GetRepoAccess(ctx, req.(*GetRepoAccessRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_SetCollaborator_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetCollaboratorRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).SetCollaborator(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_SetCollaborator_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).SetCollaborator(ctx, req.(*SetCollaboratorRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AdminService_SetRefProtection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetRefProtectionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdminServiceServer).SetRefProtection(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdminService_SetRefProtection_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdminServiceServer).SetRefProtection(ctx, req.(*SetRefProtectionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AdminService_GetOIDCClient_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetOIDCClientRequest)
 	if err := dec(in); err != nil {
@@ -729,6 +831,18 @@ var AdminService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetPolicy",
 			Handler:    _AdminService_SetPolicy_Handler,
+		},
+		{
+			MethodName: "GetRepoAccess",
+			Handler:    _AdminService_GetRepoAccess_Handler,
+		},
+		{
+			MethodName: "SetCollaborator",
+			Handler:    _AdminService_SetCollaborator_Handler,
+		},
+		{
+			MethodName: "SetRefProtection",
+			Handler:    _AdminService_SetRefProtection_Handler,
 		},
 		{
 			MethodName: "GetOIDCClient",
