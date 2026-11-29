@@ -33,20 +33,36 @@ func scanPack(br *bufio.Reader, count uint32, lim PackLimits) error {
 // scanPackTotal is scanPack, and returns the bytes the pack was charged: ONE
 // budget per push, which every inflated byte (an object's, and a delta's own
 // stream) and every delta result is charged to BEFORE the work it pays for.
-func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (total uint64, _ error) {
-	b := newBudget(lim)
-	defer func() { total = b.spent }()
-	charge := b.charge
+func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (uint64, error) {
+	b, _, err := scanPackBases(br, count, lim)
+	return b.spent, err
+}
+
+// refBaseCost is what the forge itself retains for each distinct REF_DELTA base
+// it remembers (the id, the map slot and the slice entry, rounded up): charged to
+// the budget so that the list cannot cost the forge more than the budget buys.
+const refBaseCost = 96
+
+// scanPackBases is scanPackTotal that returns the budget itself, and the distinct
+// ids the pack's REF_DELTA entries name as their base, in the order met. A base
+// that is not in the pack is a thin pack's base: git index-pack --fix-thin reads
+// it whole from the repository and appends a copy to the pack it keeps, which
+// the caller charges (chargeThinBases) before git runs.
+func scanPackBases(br *bufio.Reader, count uint32, lim PackLimits) (bud *budget, bases [][20]byte, _ error) {
+	bud = newBudget(lim)
+	charge := bud.charge
+	seen := map[[20]byte]struct{}{}
+	var zr io.ReadCloser
 	for i := uint32(0); i < count; i++ {
 		typ, size, err := readObjectHeader(br)
 		if err != nil {
-			return total, err
+			return bud, bases, err
 		}
 		if size > uint64(lim.MaxObjectBytes) {
-			return total, &Refused{Msg: fmt.Sprintf("an object announces %d bytes, the limit is %d", size, lim.MaxObjectBytes)}
+			return bud, bases, &Refused{Msg: fmt.Sprintf("an object announces %d bytes, the limit is %d", size, lim.MaxObjectBytes)}
 		}
 		if err := charge(size); err != nil { // before the stream is inflated
-			return total, err
+			return bud, bases, err
 		}
 		switch typ {
 		case 1, 2, 3, 4: // commit, tree, blob, tag
@@ -54,61 +70,76 @@ func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (total uint64
 			for n := 0; ; n++ {
 				b, err := br.ReadByte()
 				if err != nil {
-					return total, errTruncated
+					return bud, bases, errTruncated
 				}
 				if b&0x80 == 0 {
 					break
 				}
 				if n >= 9 {
-					return total, &Refused{Msg: "malformed pack: offset too long"}
+					return bud, bases, &Refused{Msg: "malformed pack: offset too long"}
 				}
 			}
 		case 7: // ref-delta: the base id follows
 			var id [20]byte
 			if _, err := io.ReadFull(br, id[:]); err != nil {
-				return total, errTruncated
+				return bud, bases, errTruncated
+			}
+			if _, dup := seen[id]; !dup {
+				if err := charge(refBaseCost); err != nil { // what remembering it costs the forge
+					return bud, bases, err
+				}
+				seen[id] = struct{}{}
+				bases = append(bases, id)
 			}
 		default:
-			return total, &Refused{Msg: fmt.Sprintf("malformed pack: object type %d", typ)}
+			return bud, bases, &Refused{Msg: fmt.Sprintf("malformed pack: object type %d", typ)}
 		}
-		z, err := zlib.NewReader(br)
+		// One reader for the whole pack: a new one allocates its 40 KiB window, a
+		// million objects would make the forge allocate 40 GiB of garbage.
+		if zr == nil {
+			zr, err = zlib.NewReader(br)
+		} else {
+			err = zr.(zlib.Resetter).Reset(br, nil)
+		}
 		if err != nil {
-			return total, errBadZlib
+			zr = nil
+			return bud, bases, errBadZlib
 		}
+		z := zr
 		cnt := &countReader{r: io.LimitReader(z, int64(size)+1)} // one byte more than announced proves a lie
 		var cerr error
 		if typ >= 6 {
 			// A delta begins with the size of its base and the size of its result.
 			db := bufio.NewReaderSize(cnt, 64)
 			if _, err := binary.ReadUvarint(db); err != nil {
-				return total, &Refused{Msg: "malformed pack: delta header"}
+				return bud, bases, &Refused{Msg: "malformed pack: delta header"}
 			}
 			res, err := binary.ReadUvarint(db)
 			if err != nil {
-				return total, &Refused{Msg: "malformed pack: delta header"}
+				return bud, bases, &Refused{Msg: "malformed pack: delta header"}
 			}
 			if res > uint64(lim.MaxObjectBytes) {
-				return total, &Refused{Msg: fmt.Sprintf("a delta builds an object of %d bytes, the limit is %d", res, lim.MaxObjectBytes)}
+				return bud, bases, &Refused{Msg: fmt.Sprintf("a delta builds an object of %d bytes, the limit is %d", res, lim.MaxObjectBytes)}
 			}
 			if err := charge(res); err != nil { // the unpacker holds the result
-				return total, err
+				return bud, bases, err
 			}
 			_, cerr = io.Copy(io.Discard, db)
 		} else {
 			_, cerr = io.Copy(io.Discard, cnt)
 		}
 		if cerr != nil || z.Close() != nil {
-			return total, errBadZlib
+			return bud, bases, errBadZlib
 		}
 		if cnt.n != size {
-			return total, &Refused{Msg: "malformed pack: an object is not the size it announces"}
+			return bud, bases, &Refused{Msg: "malformed pack: an object is not the size it announces"}
 		}
 	}
 	var sum [20]byte
 	if _, err := io.ReadFull(br, sum[:]); err != nil {
-		return total, errTruncated
+		return bud, bases, errTruncated
 	}
-	return total, nil
+	return bud, bases, nil
 }
 
 // drainPack reads away the pack of a push every command of which was refused,

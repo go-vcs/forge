@@ -384,7 +384,7 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	}
 	tee := &teeCount{r: cr, w: file}
 	br := bufio.NewReaderSize(tee, 32<<10)
-	charged, serr := scanPackTotal(br, n, lim)
+	bud, bases, serr := scanPackBases(br, n, lim)
 	if cr.over {
 		return nil, &Refused{Msg: fmt.Sprintf("pack exceeds the %d byte limit", lim.MaxBytes)}
 	}
@@ -411,6 +411,15 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
+
+	// A base the pack names and does not carry is read whole from the repository
+	// by git (index-pack --fix-thin, unpack-objects) and a copy of it is appended
+	// to what git keeps: charged here, from the repository's own sizes, BEFORE git
+	// runs. The pack's own bytes were charged by the scan.
+	if err := chargeThinBases(ctx, g, g.quarantineEnv(q), bud, bases); err != nil {
+		return nil, err
+	}
+	charged := bud.spent
 
 	unpackLimit := g.UnpackLimit
 	if unpackLimit == 0 {

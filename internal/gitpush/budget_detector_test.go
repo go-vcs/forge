@@ -17,8 +17,10 @@ import (
 	"bufio"
 	"bytes"
 	"compress/zlib"
+	"context"
 	"crypto/sha1"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -167,22 +169,93 @@ func newDetEnv(tb testing.TB) *detEnv {
 // check pushes a pack through the whole path (scanner, then unpack-objects or
 // index-pack) and asserts the invariants. It returns whether git accepted it.
 func (e *detEnv) check(pack []byte) (accepted bool) {
-	tb := e.tb
-	tb.Helper()
+	e.tb.Helper()
+	accepted, violation := e.detect(pack)
+	if violation != "" {
+		e.tb.Fatal(violation)
+	}
+	return accepted
+}
+
+// thinCost is what the pack's bases in the repository cost, by the detector's own
+// count (it shares no code with the scanner or with chargeThinBases): git reads
+// each distinct REF_DELTA base whole and appends a copy of it, so twice its size,
+// taken from `git cat-file -s` on the repository. A base the repository does not
+// hold costs nothing.
+func (e *detEnv) thinCost(pack []byte) (cost uint64) {
+	if len(pack) < 32 || string(pack[:4]) != "PACK" {
+		return 0
+	}
+	n := binary.BigEndian.Uint32(pack[8:12])
+	r := bytes.NewReader(pack[12 : len(pack)-20])
+	seen := map[[20]byte]bool{}
+	for i := uint32(0); i < n; i++ {
+		b, err := r.ReadByte()
+		if err != nil {
+			return cost
+		}
+		typ := (b >> 4) & 7
+		for b&0x80 != 0 {
+			if b, err = r.ReadByte(); err != nil {
+				return cost
+			}
+		}
+		switch typ {
+		case 6:
+			for {
+				if b, err = r.ReadByte(); err != nil {
+					return cost
+				}
+				if b&0x80 == 0 {
+					break
+				}
+			}
+		case 7:
+			var id [20]byte
+			if _, err := io.ReadFull(r, id[:]); err != nil {
+				return cost
+			}
+			if !seen[id] {
+				seen[id] = true
+				c := exec.Command("git", "--git-dir="+e.bare, "cat-file", "-s", hex.EncodeToString(id[:]))
+				if out, err := c.Output(); err == nil {
+					var sz uint64
+					fmt.Sscan(string(out), &sz)
+					cost += 2 * sz
+				}
+			}
+		}
+		zr, err := zlib.NewReader(r)
+		if err != nil {
+			return cost
+		}
+		io.Copy(io.Discard, zr)
+		zr.Close()
+	}
+	return cost
+}
+
+// detect pushes a pack through the whole path and returns whether git accepted
+// it and the first invariant it broke ("" for none): the scanner charged what the
+// pack costs; the push is refused when the pack, with the bases of a thin pack,
+// costs more than the budget; and what an ACCEPTED push left in the quarantine
+// fits the budget.
+func (e *detEnv) detect(pack []byte) (accepted bool, violation string) {
 	if len(pack) < 32 {
-		return false
+		return false, ""
 	}
 	lim := detLimits()
 	measured, mok := measureInflated(pack)
+	thin := e.thinCost(pack)
 	count := binary.BigEndian.Uint32(pack[8:12])
 	if count <= lim.MaxObjects {
 		charged, serr := scanPackTotal(bufio.NewReader(bytes.NewReader(pack[12:])), count, lim)
 		if serr == nil && mok {
 			if measured > detBudget {
-				tb.Fatalf("the scanner ACCEPTED a pack that inflates to %d bytes, the budget is %d (charged %d)", measured, detBudget, charged)
+				return false, fmt.Sprintf("the scanner ACCEPTED a pack that inflates to %d bytes, the budget is %d (charged %d)", measured, detBudget, charged)
 			}
 			if measured > charged {
-				tb.Fatalf("the scanner charged %d for a pack that really costs %d", charged, measured)
+				return false, fmt.Sprintf("the scanner charged %d for a pack that really costs %d", charged, measured)
 			}
 		}
 	}
@@ -197,22 +270,28 @@ func (e *detEnv) check(pack []byte) (accepted bool) {
 	e.mu.Lock()
 	e.rss = 0
 	e.mu.Unlock()
-	in, err := e.g.Receive(tb.Context(), bytes.NewReader(pack), lim)
+	in, err := e.g.Receive(e.tb.Context(), bytes.NewReader(pack), lim)
 	if err == nil {
 		defer in.Abort()
 		accepted = true
-		if mok && measured > detBudget {
-			tb.Fatalf("Receive ACCEPTED a pack that inflates to %d bytes, the budget is %d", measured, detBudget)
+		if mok && measured+thin > detBudget {
+			return true, fmt.Sprintf("Receive ACCEPTED a pack that costs %d bytes inflated and %d more for its thin bases (%d bytes in all), the budget is %d",
+				measured, thin, measured+thin, detBudget)
+		}
+		// What an accepted push left on the disk: git wrote it, the budget pays for it.
+		if grew := r3DirBytes(in.(*incoming).dir); grew > detBudget {
+			return true, fmt.Sprintf("an accepted pack of %d bytes (measured %d, thin bases %d) grew the quarantine by %d bytes, the budget is %d",
+				len(pack), measured, thin, grew, detBudget)
 		}
 	}
 	e.mu.Lock()
 	rss := e.rss - base
 	e.mu.Unlock()
 	if rss > detRSS {
-		tb.Fatalf("a pack of %d bytes (accepted=%v, measured %d) made a git child hold %d MiB, the bound is %d MiB",
+		return accepted, fmt.Sprintf("a pack of %d bytes (accepted=%v, measured %d) made a git child hold %d MiB, the bound is %d MiB",
 			len(pack), accepted, measured, rss>>20, detRSS>>20)
 	}
-	return accepted
+	return accepted, ""
 }
 
 // detGenerate builds a pack from fuzz bytes: groups of four select an entry (kind,
@@ -365,6 +444,89 @@ func TestBudgetDetectorAcceptedScenarios(t *testing.T) {
 	}
 	if viaIndexPack == 0 {
 		t.Fatal("no accepted scenario was charged above UnpackMaxBytes: index-pack was never measured")
+	}
+}
+
+// detThinScenarios are thin packs over a NON-empty repository: the bases are in
+// the repository, so index-pack --fix-thin (and unpack-objects) really resolve
+// them. On an empty repository a ref-delta names nothing git holds, fix-thin
+// never reads a base, and the detector could not see what a base costs. Each
+// pack is built against bases stored in e's repository; the cost column is what
+// the budget must be charged (2 x each distinct base, plus the pack's own bytes).
+func detThinScenarios(t testing.TB, e *detEnv) (accepted, refused map[string][]byte) {
+	t.Helper()
+	const mb = 1 << 20
+	small := r3StoreBases(t, e.bare, 1, 256<<10) // 0.5 MiB charged: under UnpackMaxBytes, unpack-objects
+	one := r3StoreBases(t, e.bare, 2, mb)        // 2 x 1 MiB: 4 MiB of the 8 MiB budget
+	three := r3StoreBases(t, e.bare, 1, 3*mb)    // 6 MiB of it
+	five := r3StoreBases(t, e.bare, 5, 2*mb)     // 20 MiB
+	big := r3StoreBases(t, e.bare, 16, 6*mb)     // 192 MiB of bases under an 8 MiB budget
+	accepted = map[string][]byte{
+		"one 256 KiB base, unpack-objects": r3ThinPack(small, 256<<10, 0),
+		"two 1 MiB bases, index-pack":      r3ThinPack(one, mb, 100),
+		"one 3 MiB base":                   r3ThinPack(three, 3*mb, 100),
+		"one base named three times":       r3ThinPack([][20]byte{one[0], one[0], one[0]}, mb, 100),
+	}
+	refused = map[string][]byte{
+		"five 2 MiB bases":    r3ThinPack(five, 2*mb, 100),
+		"sixteen 6 MiB bases": r3ThinPack(big, 6*mb, 100),
+	}
+	return accepted, refused
+}
+
+// The detector over thin packs and a repository that holds their bases: the
+// legitimate ones are ACCEPTED and cost what the budget says, and the bomb is
+// refused; none leaves more in the quarantine than the budget.
+func TestBudgetDetectorThinPacks(t *testing.T) {
+	e := newDetEnv(t)
+	accepted, refused := detThinScenarios(t, e)
+	for name, p := range accepted {
+		got, v := e.detect(p)
+		if v != "" {
+			t.Errorf("%s: %s", name, v)
+		}
+		if !got {
+			t.Errorf("%s: a thin pack within the budget was REFUSED", name)
+		}
+	}
+	for name, p := range refused {
+		if thin := e.thinCost(p); thin <= detBudget {
+			t.Fatalf("%s: the scenario costs only %d: it proves nothing", name, thin)
+		}
+		got, v := e.detect(p)
+		if v != "" {
+			t.Errorf("%s: %s", name, v)
+		}
+		if got {
+			t.Errorf("%s: a thin pack whose bases cost %d bytes was accepted under a budget of %d", name, e.thinCost(p), detBudget)
+		}
+	}
+}
+
+// The mutant: the bases are not charged (the blind spot of round 3). The detector
+// must FAIL on it, on the bomb and nothing else: if it passed, it would not see
+// the defect it was written for.
+func TestBudgetDetectorFailsOnTheUnchargedBaseMutant(t *testing.T) {
+	old := chargeThinBases
+	chargeThinBases = func(context.Context, *GitObjects, []string, *budget, [][20]byte) error { return nil }
+	t.Cleanup(func() { chargeThinBases = old })
+	e := newDetEnv(t)
+	accepted, refused := detThinScenarios(t, e)
+	for name, p := range accepted {
+		if _, v := e.detect(p); v != "" {
+			t.Errorf("%s: the mutant broke a legitimate scenario: %s", name, v)
+		}
+	}
+	caught := 0
+	for name, p := range refused {
+		_, v := e.detect(p)
+		t.Logf("%s: detector says %q", name, v)
+		if v != "" {
+			caught++
+		}
+	}
+	if caught == 0 {
+		t.Fatal("the detector did NOT fail on the mutant that charges no thin base")
 	}
 }
 

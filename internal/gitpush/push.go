@@ -331,6 +331,8 @@ func refPolicy(acc store.RepoAccess, head string, refs []Ref, d *decision, names
 			d.why[i] = "ref namespace not accepted: only " + strings.Join(namespaces, " ") + " may be pushed"
 		case aliasable(c.Ref):
 			d.why[i] = "ref name holds characters a file system ignores or strips (zero-width, trailing dot or space)"
+		case !c.Delete() && lockAlias(c.Ref):
+			d.why[i] = "ref name ends in .lock (case or normalisation): it is the lock file of another ref"
 		case c.Create() && !isASCII(c.Ref):
 			d.why[i] = "new ref names must be ASCII"
 		case collides && !deleteOfExact:
@@ -350,6 +352,21 @@ func refPolicy(acc store.RepoAccess, head string, refs []Ref, d *decision, names
 func inNamespace(ref string, namespaces []string) bool {
 	for _, ns := range namespaces {
 		if strings.HasPrefix(ref, ns) && len(ref) > len(ns) {
+			return true
+		}
+	}
+	return false
+}
+
+// lockAlias reports a ref name one of whose components ends in ".lock" once
+// folded the way a case- or normalisation-insensitive file system compares names
+// (CheckRefName refuses the exact suffix only). git holds refs/heads/main as the
+// FILE refs/heads/main.lock while it updates it: on APFS, HFS+ or NTFS the file
+// of the branch "main.LOCK" is that lock, and a push to main finds it held.
+// (A trailing dot or space, which NTFS strips, is refused by aliasable.)
+func lockAlias(name string) bool {
+	for _, comp := range strings.Split(store.FoldRef(name), "/") {
+		if strings.HasSuffix(comp, ".lock") {
 			return true
 		}
 	}
