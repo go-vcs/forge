@@ -322,6 +322,50 @@ func TestBudgetDetectorSeeds(t *testing.T) {
 	}
 }
 
+// A detector that only watches refused packs says nothing about the path it is
+// meant to measure: every scenario here is ACCEPTED (asserted), reaches git, and
+// is charged and measured. The packs are real (git made them, with deltas), the
+// last is a legitimate push at 3/4 of the budget, which must not be refused.
+func TestBudgetDetectorAcceptedScenarios(t *testing.T) {
+	e := newDetEnv(t)
+	packs := detRealPacks(t)
+	var blobs [][]byte
+	for i := 0; i < 3; i++ { // 3 x 2 MiB of distinct bytes: 6 MiB under the 8 MiB budget
+		p := make([]byte, 2<<20)
+		for j := range p {
+			p[j] = byte(j*31 + i*7 + j>>9)
+		}
+		hdr := packHdr(3, uint64(len(p)))
+		blobs = append(blobs, append(hdr, deflate(p)...))
+	}
+	packs = append(packs, r2Pack(blobs...))
+	viaIndexPack := 0
+	for i, p := range packs {
+		measured, ok := measureInflated(p)
+		if !ok || measured == 0 || measured > detBudget {
+			t.Fatalf("scenario %d is not a pack under the budget (measured %d, ok=%v)", i, measured, ok)
+		}
+		if !e.check(p) {
+			t.Fatalf("scenario %d, a legitimate pack of %d bytes (%d inflated), was REFUSED", i, len(p), measured)
+		}
+		if measured > detUnpack {
+			viaIndexPack++
+			if e.rssSeen() == 0 {
+				t.Logf("scenario %d: no child peak RSS was observed on this platform", i)
+			}
+		}
+	}
+	if viaIndexPack == 0 {
+		t.Fatal("no accepted scenario was charged above UnpackMaxBytes: index-pack was never measured")
+	}
+}
+
+func (e *detEnv) rssSeen() int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return int64(e.rss)
+}
+
 // The independent counter sees what the bug class hides: the delta stream bomb
 // costs far more than the budget by its measure (120 MiB, though every delta
 // announces a result of 0), and the scanner refuses it.

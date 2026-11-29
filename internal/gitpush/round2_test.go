@@ -277,7 +277,7 @@ func TestRound2ScanDeadline(t *testing.T) {
 	g := &GitObjects{Dir: f.bare}
 	start := time.Now()
 	_, err := g.Receive(t.Context(), pr, PackLimits{MaxBytes: 1 << 20, MaxObjects: 100, Timeout: 300 * time.Millisecond})
-	if _, ok := err.(*Refused); !ok || time.Since(start) > 3*time.Second {
+	if r, ok := err.(*Refused); !ok || r.Msg != "pack not received in time" || time.Since(start) > 3*time.Second {
 		t.Fatalf("err=%v after %v", err, time.Since(start))
 	}
 }

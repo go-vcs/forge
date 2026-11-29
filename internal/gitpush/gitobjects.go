@@ -66,9 +66,10 @@ const (
 	maxStderr      = 4 << 10
 	// DefaultUnpackMaxBytes is what unpack-objects may be asked to hold.
 	DefaultUnpackMaxBytes = 32 << 20
-	// updateTimeout bounds one update-ref transaction, whatever the request does.
-	updateTimeout = 30 * time.Second
 )
+
+// updateTimeout bounds one update-ref transaction, whatever the request does.
+var updateTimeout = 30 * time.Second
 
 // lockSettle is the age under which a lock file is left alone: a git process
 // that is not ours may be about to remove it.
@@ -203,12 +204,8 @@ func (g *GitObjects) runCmd(ctx context.Context, term bool, extraEnv []string, s
 	full := append([]string{"--git-dir=" + g.Dir, "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)
 	c := exec.CommandContext(ctx, g.git(), full...)
 	if term {
-		c.Cancel = func() error {
-			if err := c.Process.Signal(syscall.SIGTERM); err != nil {
-				return c.Process.Kill()
-			}
-			return nil
-		}
+		// WaitDelay kills what SIGTERM did not end.
+		c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
 	}
 	c.Env = env(extraEnv...)
 	c.Stdout = stdout
@@ -459,14 +456,7 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	}
 	if !g.SkipFsck {
 		if err := g.checkTrees(ctx, q); err != nil {
-			var rf *Refused
-			if errors.As(err, &rf) {
-				return nil, err
-			}
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, err
+			return nil, err // a *Refused, the context's error, or ours
 		}
 	}
 	ok = true

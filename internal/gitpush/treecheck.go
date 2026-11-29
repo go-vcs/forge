@@ -24,6 +24,9 @@ func (g *GitObjects) checkTrees(ctx context.Context, q string) error {
 	var list bytes.Buffer
 	se, err := g.run(ctx, env, nil, &list, "cat-file", "--batch-all-objects", "--batch-check")
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("listing the objects of the push: %v: %s", err, firstLine(se))
 	}
 	var ids bytes.Buffer
@@ -33,26 +36,23 @@ func (g *GitObjects) checkTrees(ctx context.Context, q string) error {
 			ids.WriteString(f[0] + "\n")
 		}
 	}
-	if ids.Len() == 0 {
-		return nil
-	}
-	full := []string{"--git-dir=" + g.Dir, "cat-file", "--batch"}
-	c := exec.CommandContext(ctx, g.git(), full...)
+	c := exec.CommandContext(ctx, g.git(), "--git-dir="+g.Dir, "cat-file", "--batch")
 	c.Env = env2(env)
 	c.Stdin = &ids
-	out, err := c.StdoutPipe()
-	if err != nil {
-		return err
-	}
+	pr, pw := io.Pipe()
+	c.Stdout = pw
 	var eb limitedBuf
 	c.Stderr = &eb
 	c.WaitDelay = 5e9
-	if err := c.Start(); err != nil {
-		return err
-	}
-	bad := checkTreeStream(bufio.NewReaderSize(out, 64<<10))
-	io.Copy(io.Discard, out)
-	werr := c.Wait()
+	done := make(chan error, 1)
+	go func() {
+		err := c.Run()
+		pw.Close()
+		done <- err
+	}()
+	bad := checkTreeStream(bufio.NewReaderSize(pr, 64<<10))
+	io.Copy(io.Discard, pr)
+	werr := <-done
 	switch {
 	case bad != nil:
 		return bad
@@ -72,10 +72,7 @@ func env2(extra []string) []string { return env(extra...) }
 // a verdict: git itself checked the structure of every tree.
 func checkTreeStream(br *bufio.Reader) error {
 	for {
-		head, err := br.ReadString('\n')
-		if err != nil {
-			return nil
-		}
+		head, _ := br.ReadString('\n') // a read that fails leaves a head that is not one
 		f := strings.Fields(head)
 		if len(f) != 3 || f[1] != "tree" {
 			return nil
