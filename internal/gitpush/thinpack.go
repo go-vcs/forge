@@ -62,10 +62,7 @@ func (l *idLines) Read(p []byte) (int, error) {
 	for n < len(p) {
 		if len(l.buf) == 0 {
 			if len(l.ids) == 0 {
-				if n == 0 {
-					return 0, io.EOF
-				}
-				return n, nil
+				return n, io.EOF // the last bytes and the end together, which io.Reader allows
 			}
 			l.buf = append(hex.AppendEncode(l.buf[:0], l.ids[0][:]), '\n')
 			l.ids = l.ids[1:]

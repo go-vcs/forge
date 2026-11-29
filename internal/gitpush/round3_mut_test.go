@@ -58,23 +58,27 @@ func TestRound3IDLinesYieldsEveryIDOnce(t *testing.T) {
 	for _, id := range ids {
 		want.WriteString(hex.EncodeToString(id[:]) + "\n")
 	}
-	got, err := io.ReadAll(&idLines{ids: ids})
-	if err != nil || string(got) != want.String() {
-		t.Errorf("got %q, %v", got, err)
-	}
-	// one byte at a time: a short buffer splits a line
-	l := &idLines{ids: ids}
-	var small []byte
-	p := make([]byte, 1)
-	for {
-		n, err := l.Read(p)
-		small = append(small, p[:n]...)
-		if err != nil {
-			break
+	// A reader that answers (0, nil) forever is a defect, not a hang: the loop
+	// is bounded.
+	drain := func(bufSize int) (string, error) {
+		l := &idLines{ids: ids}
+		var out []byte
+		p := make([]byte, bufSize)
+		for i := 0; i < 1000; i++ {
+			n, err := l.Read(p)
+			out = append(out, p[:n]...)
+			if err != nil {
+				return string(out), err
+			}
 		}
+		return string(out), errors.New("no end of input after 1000 reads")
 	}
-	if string(small) != want.String() {
-		t.Errorf("byte at a time: %q", small)
+	// a big buffer ends with the data in hand, a short one splits a line
+	for _, size := range []int{512, 1, 7} {
+		got, err := drain(size)
+		if err != io.EOF || got != want.String() {
+			t.Errorf("buffer %d: got %q, %v", size, got, err)
+		}
 	}
 	if n, err := (&idLines{}).Read(make([]byte, 8)); n != 0 || err != io.EOF {
 		t.Errorf("no id: (%d, %v)", n, err)

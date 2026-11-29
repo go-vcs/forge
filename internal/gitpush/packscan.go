@@ -61,7 +61,14 @@ func scanPackBases(br *bufio.Reader, count uint32, lim PackLimits) (bud *budget,
 		if size > uint64(lim.MaxObjectBytes) {
 			return bud, bases, &Refused{Msg: fmt.Sprintf("an object announces %d bytes, the limit is %d", size, lim.MaxObjectBytes)}
 		}
-		if err := charge(size); err != nil { // before the stream is inflated
+		// A REF_DELTA entry also pays for the list the forge keeps of its base
+		// (refBaseCost, charged for a repeated base too: never less than one per
+		// distinct id), at the same place, so no entry is remembered unpaid.
+		cost := size
+		if typ == 7 {
+			cost += refBaseCost
+		}
+		if err := charge(cost); err != nil { // before the stream is inflated
 			return bud, bases, err
 		}
 		switch typ {
@@ -85,9 +92,6 @@ func scanPackBases(br *bufio.Reader, count uint32, lim PackLimits) (bud *budget,
 				return bud, bases, errTruncated
 			}
 			if _, dup := seen[id]; !dup {
-				if err := charge(refBaseCost); err != nil { // what remembering it costs the forge
-					return bud, bases, err
-				}
 				seen[id] = struct{}{}
 				bases = append(bases, id)
 			}
