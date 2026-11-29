@@ -360,10 +360,90 @@ func TestRound3ForgeHeapDoesNotGrowWithObjectCount(t *testing.T) {
 	if over > 48<<20 {
 		t.Errorf("a pack of %d objects made the forge hold %d MiB (it was 166 MiB at 1,000,000)", n, over>>20)
 	}
-	// 71 MiB without -race, 2 GiB with it (the detector's own shadow allocations);
-	// a window per object is 38 GiB, so 8 GiB separates the two under either.
-	if alloc > 8<<30 {
-		t.Errorf("a pack of %d objects made the forge allocate %d MiB (a zlib window per object was 38 GiB)", n, alloc>>20)
+	// 71 MiB per million objects on a plain build (75 B per object); -race
+	// allocates 2 GiB for the same work (its own shadow allocations), so no bound
+	// there. The bound is about twice the measure: a zlib reader per object is
+	// 7.7 GiB per million, 4 KiB of leak per object 4 GiB.
+	if !raceBuild && alloc > int64(n)*160 {
+		t.Errorf("a pack of %d objects made the forge allocate %d MiB, over %d B per object", n, alloc>>20, 160)
+	}
+}
+
+// r3Measure runs f and returns how far the heap peaked over its start and what
+// was allocated in all.
+func r3Measure(f func()) (over, alloc int64) {
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	var peak atomic.Uint64
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		var m runtime.MemStats
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+				runtime.ReadMemStats(&m)
+				if m.HeapAlloc > peak.Load() {
+					peak.Store(m.HeapAlloc)
+				}
+			}
+		}
+	}()
+	f()
+	close(stop)
+	wg.Wait()
+	runtime.ReadMemStats(&m1)
+	return int64(peak.Load()) - int64(m0.HeapAlloc), int64(m1.TotalAlloc - m0.TotalAlloc)
+}
+
+// r3ManyRefDeltas is a pack of n REF_DELTA entries naming n distinct bases.
+func r3ManyRefDeltas(n int) []byte {
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write([]byte{0, 0}) // a delta header
+	zw.Close()
+	var body bytes.Buffer
+	for i := 0; i < n; i++ {
+		var id [20]byte
+		id[0], id[1], id[2], id[3] = byte(i), byte(i>>8), byte(i>>16), byte(i>>24)
+		body.WriteByte(0x72)
+		body.Write(id[:])
+		body.Write(z.Bytes())
+	}
+	body.Write(make([]byte, 20)) // the trailer
+	return body.Bytes()
+}
+
+// What the forge retains for the list of bases (refBaseCost per entry) is no
+// more than it charged: a million REF_DELTAs in a 30 MiB pack peaked the heap at
+// 109 MiB, 109 B an entry, against the 96 charged.
+func TestRound3RefBaseRetentionIsWhatIsCharged(t *testing.T) {
+	n := 1_000_000
+	if testing.Short() {
+		n = 200_000
+	}
+	pack := r3ManyRefDeltas(n)
+	lim := PackLimits{MaxInflatedBytes: 1 << 40, MaxObjectBytes: 1 << 30}
+	var bases int
+	var serr error
+	over, _ := r3Measure(func() {
+		_, b, err := scanPackBases(bufio.NewReaderSize(bytes.NewReader(pack), 64<<10), uint32(n), lim)
+		bases, serr = len(b), err
+		runtime.KeepAlive(b)
+	})
+	if serr != nil || bases != n {
+		t.Fatalf("%d bases, err %v", bases, serr)
+	}
+	t.Logf("%d REF_DELTA bases: heap peaked %d MiB over its start (%d B an entry, charged %d)", n, over>>20, over/int64(n), refBaseCost)
+	// the pack itself is already in memory at the start: only the scan's own growth is counted
+	// (not under -race: its shadow memory and sampling inflate the heap it reads)
+	if !raceBuild && over > int64(n)*refBaseCost {
+		t.Errorf("the forge retained %d B per base, it charges %d", over/int64(n), refBaseCost)
 	}
 }
 

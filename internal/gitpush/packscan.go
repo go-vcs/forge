@@ -41,7 +41,11 @@ func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (uint64, erro
 // refBaseCost is what the forge itself retains for each distinct REF_DELTA base
 // it remembers (the id, the map slot and the slice entry, rounded up): charged to
 // the budget so that the list cannot cost the forge more than the budget buys.
-const refBaseCost = 96
+//
+// Measured (TestRound3RefBaseRetentionIsWhatIsCharged): 146 B an entry at the peak
+// of the growth of the map and the slice, at a million entries; charged with a
+// margin.
+const refBaseCost = 192
 
 // scanPackBases is scanPackTotal that returns the budget itself, and the distinct
 // ids the pack's REF_DELTA entries name as their base, in the order met. A base
