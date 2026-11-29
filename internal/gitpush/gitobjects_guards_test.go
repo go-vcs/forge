@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,8 +75,8 @@ func TestReceiveGivesWayToItsContext(t *testing.T) {
 }
 
 func TestReceiveQuarantineCreationFailure(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("permissions do not bind root")
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("permission bits do not bind root, nor Windows")
 	}
 	f := newFixture(t)
 	objs := filepath.Join(f.bare, "objects")
@@ -159,8 +160,8 @@ func TestCommitTwiceAndFailures(t *testing.T) {
 }
 
 func TestCommitFailsWhenALooseObjectCannotMove(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("permissions do not bind root")
+	if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("permission bits do not bind root, nor Windows")
 	}
 	f := newFixture(t)
 	next := f.commit(t, "two")

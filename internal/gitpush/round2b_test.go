@@ -176,12 +176,40 @@ func TestScanPackDeltaHeaderTruncated(t *testing.T) {
 }
 
 // The limits are 1 GiB inflated in all, 100 MiB per object or delta result, 1 000 000
-// objects (the defaults): a push of this repository, every object of every ref,
-// into a new repository fits them, and is charged what it costs.
-func TestRealPushOfThisRepositoryFitsTheDefaults(t *testing.T) {
+// objects (the defaults): a push of a repository with history, every object of
+// every ref, into a new repository fits them, and is charged what it costs.
+// FORGE_REALPUSH_REPO names a full clone to push instead of the synthetic one
+// (CI checks out one commit, whose pack is not a whole history).
+func TestRealPushFitsTheDefaults(t *testing.T) {
 	e := newDetEnv(t)
 	e.g.UnpackMaxBytes = 0 // the production default
-	pack := detGit(t, ".", nil, "pack-objects", "--all", "--revs", "--stdout", "-q")
+	src := os.Getenv("FORGE_REALPUSH_REPO")
+	if src == "" {
+		var err error
+		if src, err = os.MkdirTemp("", "detsrc-"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(src) })
+		detGit(t, src, nil, "init", "-q", "-b", "main", src)
+		for c := 0; c < 40; c++ {
+			for f := 0; f < 25; f++ {
+				dir := filepath.Join(src, fmt.Sprintf("pkg%d", f%7))
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				body := strings.Repeat(fmt.Sprintf("// file %d, revision %d\nfunc f%d() {}\n", f, c, f), 200+f)
+				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d.go", f)), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			detGit(t, src, nil, "add", ".")
+			detGit(t, src, nil, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", fmt.Sprint("c", c))
+			if c%10 == 0 {
+				detGit(t, src, nil, "branch", fmt.Sprint("b", c))
+			}
+		}
+	}
+	pack := detGit(t, src, nil, "pack-objects", "--all", "--revs", "--stdout", "-q")
 	measured, ok := measureInflated(pack)
 	if !ok {
 		t.Fatal("the independent walker cannot read the pack of this repository")
