@@ -62,7 +62,7 @@ func TestRealGitCloneAndFetch(t *testing.T) {
 		t.Fatalf("private clone: err %v, want \"not found\"\n%s", err, out)
 	}
 	// push is refused with the reason
-	if out, err := gitRun(t, dst, "push", "origin", "HEAD:refs/heads/x"); err == nil || !strings.Contains(out, "milestone 4") {
+	if out, err := gitRun(t, dst, "push", "origin", "HEAD:refs/heads/x"); err == nil || !strings.Contains(out, "push over SSH") {
 		t.Fatalf("push: err %v, want the milestone named\n%s", err, out)
 	}
 	// protocol version 0 is refused, not served

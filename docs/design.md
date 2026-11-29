@@ -167,7 +167,45 @@ milestone.
    sessions per account (per address over HTTP) and in total.
 3. `forge`: OIDC sign-in through the bridge, read-only web UI (tree, blob,
    commits, diff).
-4. `gitproto` + `forge`: receive-pack with in-process push policy.
+4. `gitproto` + `forge`: receive-pack with in-process push policy. Done in
+   `forge` for SSH (`internal/gitpush`): the command list is parsed with bounds
+   (commands, ref-name length, bytes); the pack is ingested by git into a
+   quarantine directory (`unpack-objects` below 100 objects, `index-pack
+   --fix-thin` above), with a size and object-count ceiling; permission,
+   protected refs, current-branch deletion, branch-must-be-a-commit and
+   connectivity are decided in the forge before anything becomes visible; the
+   objects are then moved in and every ref is updated by compare-and-swap
+   (`update-ref --stdin`, one transaction for an `atomic` push), under a
+   per-repository lock, so a push racing another on the same ref loses
+   cleanly. There are no hooks and the client's hooks never run. The protocol
+   half (`Wire`) and the object half (`Objects`) are two narrow interfaces so
+   that `gitproto/receivepack` replaces the git-backed pieces without touching
+   the policy. Push is not offered over HTTP: HTTP is anonymous and read-only
+   here, so the refusal names SSH. Access data (collaborators, protected refs)
+   is administered through the signed admin API.
+   Hardening after the security review of #26: (1) ref names are compared on
+   a folded form (NFD of casefold of NFD, `store.FoldRef`), so a protected
+   ref cannot be reached through `refs/heads/MAIN` on a case-insensitive file
+   system, nor through a Unicode variant; a command whose name folds onto a
+   different existing ref, or onto another command of the same push, is
+   refused, a new ref name must be ASCII, and deleting an exactly-named
+   ref stays possible. Decided against reftable alone because it changes the
+   storage of new repositories only and does not stop a client on a
+   case-insensitive file system from seeing two refs collide; the policy is
+   the same on every file system and is tested on APFS. (2) Only
+   `refs/heads/` and `refs/tags/` are accepted (`Limits.Namespaces`), and
+   every git child runs with `GIT_NO_REPLACE_OBJECTS=1`. (3) The pack is
+   walked while it is received: each object, each delta result and the
+   whole pack are bounded by what they inflate to (`MaxObjectBytes`,
+   `MaxInflatedBytes`) before git builds anything; git runs single-threaded
+   with an allocation limit and a deadline. (4) Access and protection are
+   read again under the repository lock, just before the update. (5) A
+   disabled owner freezes the repository; `DisableUser` closes the account's
+   SSH connections and every connection ends after one hour. (6) git
+   verifies the received objects (`--strict`: `.git` entries, hostile
+   `.gitmodules`, malformed objects); the client sees only "pack rejected"
+   and the detail goes to the server log. Not done: an OS memory limit on
+   the git child (use the service manager's `MemoryMax`).
    - **A1** (agent-oriented layer, [agent-vcs.md](agent-vcs.md)): read and
      write without a clone (`CreateChange`, trees, blobs, diffs at any
      revision), stable change ids and immutable revision refs, server-signed

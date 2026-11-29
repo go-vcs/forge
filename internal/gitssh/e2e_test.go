@@ -119,10 +119,10 @@ func TestGitCloneAndFetchOverSSH(t *testing.T) {
 	if err == nil || !strings.Contains(out, "Permission denied") {
 		t.Fatalf("unknown key: %v\n%s", err, out)
 	}
-	// push is refused by name
+	// a server with no push engine refuses a push by name
 	gittest.Git(t, dest, "commit", "-q", "--allow-empty", "-m", "local")
 	out, err = gitRun(dest, env(ka), "push", "origin", "HEAD:refs/heads/new")
-	if err == nil || !strings.Contains(out, "push over SSH is not supported yet") {
+	if err == nil || !strings.Contains(out, "push over SSH is not enabled") {
 		t.Fatalf("push: %v\n%s", err, out)
 	}
 	// protocol version 0 is refused by name

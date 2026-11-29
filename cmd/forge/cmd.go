@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/go-vcs/forge/internal/adminsrv"
 	"github.com/go-vcs/forge/internal/attest"
 	"github.com/go-vcs/forge/internal/githttp"
+	"github.com/go-vcs/forge/internal/gitpush"
 	"github.com/go-vcs/forge/internal/gitrepo"
 	"github.com/go-vcs/forge/internal/gitssh"
 	"github.com/go-vcs/forge/internal/secretbox"
@@ -73,6 +75,8 @@ type serveConfig struct {
 	webListen                          string
 	gitTimeout                         time.Duration
 	gitSessions, gitSessionsPerAccount int
+	pushMaxPack                        int64
+	pushMaxObjects                     uint
 }
 
 func serveCmd() *cobra.Command {
@@ -112,6 +116,8 @@ arguments, the environment or a URL.`,
 	f.DurationVar(&c.gitTimeout, "git-timeout", gitrepo.DefaultRequestDuration, "longest a git session may last")
 	f.IntVar(&c.gitSessions, "git-sessions", gitrepo.DefaultTotalSessions, "most git sessions at once, in total")
 	f.IntVar(&c.gitSessionsPerAccount, "git-sessions-per-account", gitrepo.DefaultSessionsPerKey, "most git sessions at once for one account")
+	f.Int64Var(&c.pushMaxPack, "push-max-pack-bytes", gitpush.DefaultMaxPackBytes, "largest pack one push may send, in bytes")
+	f.UintVar(&c.pushMaxObjects, "push-max-objects", gitpush.DefaultMaxObjects, "most objects one push may send")
 	return cmd
 }
 
@@ -392,12 +398,27 @@ func newSSHServer(c serveConfig, st *store.Store, log *slog.Logger) (*gitssh.Ser
 	if err := repos.Validate(); err != nil {
 		return nil, err
 	}
-	return &gitssh.Server{
+	repos.Collaborator = func(n gitrepo.Name, login string) bool {
+		a, err := st.GetRepoAccess(context.Background(), n.Owner, n.Repo)
+		return err == nil && a.MayPush(login)
+	}
+	pusher := gitpush.New(repos, st, gitpush.Limits{
+		MaxPackBytes: c.pushMaxPack, MaxObjects: uint32(min(c.pushMaxObjects, math.MaxUint32)),
+	})
+	// A previous run killed mid-push may have left ref lock files: nothing of
+	// this process holds a repository yet.
+	if n := pusher.ClearStaleLocks(); n > 0 {
+		log.Info("removed stale ref lock files", "count", n)
+	}
+	srv := &gitssh.Server{
 		Auth:           st,
 		Repos:          repos,
+		Push:           pusher,
 		Sessions:       &gitrepo.Limiter{Total: c.gitSessions, PerKey: c.gitSessionsPerAccount},
 		HostKey:        hostKey,
 		Log:            log,
 		RequestTimeout: c.gitTimeout,
-	}, nil
+	}
+	st.OnUserDisabled(srv.Disconnect) // a disabled account's live sessions end with it
+	return srv, nil
 }

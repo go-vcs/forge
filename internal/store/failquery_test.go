@@ -51,6 +51,13 @@ func (s queryFailStmt) Query(args []driver.Value) (driver.Rows, error) {
 	return s.Stmt.Query(args)
 }
 
+func (s queryFailStmt) Exec(args []driver.Value) (driver.Result, error) {
+	if failQueries.Load() && strings.Contains(s.query, failOnly.Load().(string)) && strings.HasPrefix(strings.TrimSpace(s.query), "INSERT") {
+		return nil, errors.New("injected query failure")
+	}
+	return s.Stmt.Exec(args)
+}
+
 // failOnly restricts the injected failure to statements containing this text
 // ("" fails every query).
 var failOnly atomic.Value
@@ -83,8 +90,8 @@ func TestAccessReportsFailedQueries(t *testing.T) {
 	}{
 		{"collaborators list", "FROM collaborators c", func() error { _, err := s.GetRepoAccess(ctx, "alice", "r"); return err }},
 		{"protected list", "FROM protected_refs", func() error { _, err := s.GetRepoAccess(ctx, "alice", "r"); return err }},
-		{"collaborator count", "count(*) FROM collaborators", func() error { return s.SetCollaborator(ctx, "alice", "r", "bob", true) }},
-		{"protection count", "count(*) FROM protected_refs", func() error { return s.SetRefProtection(ctx, "alice", "r", "refs/heads/main", true) }},
+		{"collaborator grant", "INTO collaborators", func() error { return s.SetCollaborator(ctx, "alice", "r", "bob", true) }},
+		{"protection grant", "INTO protected_refs", func() error { return s.SetRefProtection(ctx, "alice", "r", "refs/heads/main", true) }},
 	} {
 		restore := failing(c.text)
 		err := c.run()

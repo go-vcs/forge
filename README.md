@@ -9,14 +9,15 @@
 
 Light, secure Git forge: hosting, web UI, admin gRPC, Actions runners via GARM.
 
-Status: milestone 3. The admin gRPC API and its CLI, read-only `git clone`
+Status: milestone 4 (push over SSH; see below). The admin gRPC API and its CLI, read-only `git clone`
 and `git fetch` over SSH and smart HTTP (protocol v2), OIDC sign-in through the
 go-authn bridge, and a read-only web UI are implemented. With `--web-listen`
 and `--repos-root` the web listener serves, for each repository the viewer may
 read (owner, or exported with `git-daemon-export-ok`; anything else is a 404),
 the tree, blob, raw file, commit log and commit diff pages; every git command
-runs with a deadline, a bounded output and a bounded concurrency. Push and
-pull requests are still design only. Read [docs/design.md](docs/design.md)
+runs with a deadline, a bounded output and a bounded concurrency. `git push`
+over SSH is served with an in-process policy (permission, protected refs,
+atomic updates, size limits). Pull requests are still design only. Read [docs/design.md](docs/design.md)
 for the goals, the security invariants, how the work is split between
 `go-vcs/forge`, `go-vcs/gitproto` and `go-vcs/actions`, and the milestones.
 
@@ -64,10 +65,39 @@ git clone ssh://git@forge.example:2222/alice/project.git
 
 Repositories are bare, at `<repos-root>/<owner>/<name>.git`. A user
 authenticates with a public key registered through the admin API; only
-`git-upload-pack` runs (no shell, pty, forwarding or agent), and only with
-protocol v2. Push is refused with a message naming milestone 4. A reader must
-own the repository, or the repository must contain a `git-daemon-export-ok`
-file; a missing and a forbidden repository answer alike. There is no ACL yet.
+`git-upload-pack` (protocol v2) and `git-receive-pack` run (no shell, pty,
+forwarding or agent). A reader must own the repository, be one of its
+collaborators, or the repository must contain a `git-daemon-export-ok` file; a
+missing and a forbidden repository answer alike.
+
+## Push over SSH
+
+```sh
+forgectl ... repo add-collaborator alice/project bob
+forgectl ... repo protect alice/project refs/heads/main
+forgectl ... repo protect alice/project 'refs/tags/*'
+git push ssh://git@forge.example:2222/alice/project.git main
+```
+
+The owner and the collaborators may push; a reader who is neither gets
+`permission denied`. The policy runs in the forge, with no hook: a protected
+ref (an exact name, or a prefix ending in `/*`) cannot be deleted or rewritten,
+only fast-forwarded; the branch `HEAD` points to cannot be deleted; a branch
+must point to a commit; every object a new tip needs must be present
+(connectivity is checked in a quarantine, so a refused push leaves no object
+behind); an `atomic` push applies all its commands or none. Each ref update is
+a compare-and-swap under a per-repository lock, so two pushes racing on one
+ref cannot both win. Only `refs/heads/*` and `refs/tags/*` can be pushed, new
+ref names must be ASCII, names that differ only by case or Unicode form from an
+existing ref are refused, received objects are checked by git (`--strict`), and
+an SSH connection lasts at most one hour and ends when its account is disabled.
+Bounds, all refused cleanly: 100 commands, 1 KiB ref names
+and 1 MiB of commands per push, `--push-max-pack-bytes` (512 MiB) and
+`--push-max-objects` (1,000,000) per pack (a pack may not inflate to more than
+1 GiB, nor an object or a delta result to more than 100 MiB), plus the session limits of the clone
+path. `git-receive-pack` is not served over HTTP: HTTP here is anonymous and
+read-only, and a push needs an account, so the answer names SSH. The access
+data is administered through the admin API ([docs/admin-api.md](docs/admin-api.md)).
 The host key is read from `--ssh-host-key` or the systemd credential
 `ssh_host_key` (ed25519, no passphrase, owner-only permissions). Bounds:
 `--git-timeout` per request, `--git-sessions` in total and
@@ -84,8 +114,8 @@ git clone https://forge.example:8444/alice/project.git
 Anonymous and read-only: only repositories holding a `git-daemon-export-ok`
 file are served, over TLS 1.3 with the admin certificate. A request needs
 `Git-Protocol: version=2` (git 2.26 or later does that by default); protocol
-versions 0 and 1, the dumb protocol and push (`git-receive-pack`, milestone 4)
-are refused with a message that says so. A private and a missing repository
+versions 0 and 1, the dumb protocol and push (`git-receive-pack`, served over
+SSH only) are refused with a message that says so. A private and a missing repository
 both answer 404. Bounds: `--git-timeout` per request, `--git-sessions` in
 total and `--git-sessions-per-account` (per client address here), plus fixed
 caps on header size, body size (as sent and once decompressed), request

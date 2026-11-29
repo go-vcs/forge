@@ -64,21 +64,28 @@ type RepoAccess struct {
 	Owner, Repo   string
 	Collaborators []string // logins, sorted
 	ProtectedRefs []string // patterns, sorted
+	// OwnerDisabled is set when the owner's account is disabled: the repository
+	// is then frozen, nobody pushes to it.
+	OwnerDisabled bool
 }
 
-// Protects reports whether ref is covered by one of the protected patterns.
+// Protects reports whether ref is covered by one of the protected patterns,
+// compared on FoldRef forms: "refs/heads/MAIN" is the protected "refs/heads/main"
+// wherever the file system folds the two into one file.
 func (a RepoAccess) Protects(ref string) bool {
+	f := FoldRef(ref)
 	for _, p := range a.ProtectedRefs {
-		if RefMatches(p, ref) {
+		if RefMatches(p, ref) || RefMatches(FoldRef(p), f) {
 			return true
 		}
 	}
 	return false
 }
 
-// MayPush reports whether login is the owner or a collaborator.
+// MayPush reports whether login is the owner or a collaborator of a repository
+// whose owner is enabled.
 func (a RepoAccess) MayPush(login string) bool {
-	if login == "" {
+	if login == "" || a.OwnerDisabled {
 		return false
 	}
 	if login == a.Owner {
@@ -107,14 +114,17 @@ func (s *Store) enabledUserID(ctx context.Context, login string) (int64, error) 
 // GetRepoAccess reads the collaborators (enabled users only) and the protected
 // refs of owner/repo. A repository with no row yields empty lists.
 func (s *Store) GetRepoAccess(ctx context.Context, owner, repo string) (RepoAccess, error) {
-	if err := ValidLogin(owner); err != nil {
-		return RepoAccess{}, err
-	}
 	if err := ValidRepoName(repo); err != nil {
 		return RepoAccess{}, err
 	}
 	a := RepoAccess{Owner: owner, Repo: repo}
 	var err error
+	// enabledUserID refuses a login that is not one.
+	if _, err = s.enabledUserID(ctx, owner); errors.Is(err, ErrNotFound) {
+		a.OwnerDisabled = true // unknown or disabled: no push either way
+	} else if err != nil {
+		return RepoAccess{}, err
+	}
 	a.Collaborators, err = s.column(ctx, `SELECT u.login FROM collaborators c JOIN users u ON u.id = c.user_id
 		WHERE c.owner = ? AND c.repo = ? AND u.disabled_at IS NULL ORDER BY u.login LIMIT ?`, owner, repo, MaxList)
 	if err != nil {
@@ -176,15 +186,24 @@ func (s *Store) SetCollaborator(ctx context.Context, owner, repo, login string, 
 		_, err := s.db.ExecContext(ctx, `DELETE FROM collaborators WHERE owner = ? AND repo = ? AND user_id = ?`, owner, repo, uid)
 		return err
 	}
-	n, err := s.count(ctx, `SELECT count(*) FROM collaborators WHERE owner = ? AND repo = ?`, owner, repo)
+	// One statement, so the count and the insert cannot be interleaved with
+	// another grant: the bound holds under concurrency.
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO collaborators(owner, repo, user_id)
+		SELECT ?, ?, ? WHERE (SELECT count(*) FROM collaborators WHERE owner = ? AND repo = ?) < ?`,
+		owner, repo, uid, owner, repo, MaxRepoAccessRows)
 	if err != nil {
 		return err
 	}
-	if n >= MaxRepoAccessRows {
-		return fmt.Errorf("%w: at most %d collaborators", ErrInvalid, MaxRepoAccessRows)
+	if n, _ := res.RowsAffected(); n == 0 {
+		have, err := s.count(ctx, `SELECT count(*) FROM collaborators WHERE owner = ? AND repo = ? AND user_id = ?`, owner, repo, uid)
+		if err != nil {
+			return err
+		}
+		if have == 0 {
+			return fmt.Errorf("%w: at most %d collaborators", ErrInvalid, MaxRepoAccessRows)
+		}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO collaborators(owner, repo, user_id) VALUES (?,?,?)`, owner, repo, uid)
-	return err
+	return nil
 }
 
 // SetRefProtection protects or unprotects a ref pattern of owner/repo.
@@ -202,13 +221,20 @@ func (s *Store) SetRefProtection(ctx context.Context, owner, repo, pattern strin
 		_, err := s.db.ExecContext(ctx, `DELETE FROM protected_refs WHERE owner = ? AND repo = ? AND pattern = ?`, owner, repo, pattern)
 		return err
 	}
-	n, err := s.count(ctx, `SELECT count(*) FROM protected_refs WHERE owner = ? AND repo = ?`, owner, repo)
+	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO protected_refs(owner, repo, pattern)
+		SELECT ?, ?, ? WHERE (SELECT count(*) FROM protected_refs WHERE owner = ? AND repo = ?) < ?`,
+		owner, repo, pattern, owner, repo, MaxRepoAccessRows)
 	if err != nil {
 		return err
 	}
-	if n >= MaxRepoAccessRows {
-		return fmt.Errorf("%w: at most %d protected patterns", ErrInvalid, MaxRepoAccessRows)
+	if n, _ := res.RowsAffected(); n == 0 {
+		have, err := s.count(ctx, `SELECT count(*) FROM protected_refs WHERE owner = ? AND repo = ? AND pattern = ?`, owner, repo, pattern)
+		if err != nil {
+			return err
+		}
+		if have == 0 {
+			return fmt.Errorf("%w: at most %d protected patterns", ErrInvalid, MaxRepoAccessRows)
+		}
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO protected_refs(owner, repo, pattern) VALUES (?,?,?)`, owner, repo, pattern)
-	return err
+	return nil
 }

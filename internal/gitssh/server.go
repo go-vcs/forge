@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Package gitssh serves git clone and fetch (protocol v2, git-upload-pack) over
-// SSH, in process, with golang.org/x/crypto/ssh. A client signs in with a
-// public key a user registered through the admin API; the only thing it can do
-// afterwards is run git-upload-pack on a repository it may read. There is no
+// Package gitssh serves git clone and fetch (protocol v2, git-upload-pack) and
+// push (git-receive-pack, through package gitpush) over SSH, in process, with
+// golang.org/x/crypto/ssh. A client signs in with a public key a user
+// registered through the admin API; the only things it can do afterwards are
+// run git-upload-pack on a repository it may read and git-receive-pack on one
+// it may push to. There is no
 // shell, no pty, no subsystem, no forwarding of any kind, no other channel.
 package gitssh
 
@@ -21,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/go-vcs/forge/internal/adminsrv"
+	"github.com/go-vcs/forge/internal/gitpush"
 	"github.com/go-vcs/forge/internal/gitrepo"
 )
 
@@ -40,8 +43,10 @@ const (
 
 // Server is the SSH git server.
 type Server struct {
-	Auth     Authenticator
-	Repos    *gitrepo.Service
+	Auth  Authenticator
+	Repos *gitrepo.Service
+	// Push serves git-receive-pack; nil refuses every push.
+	Push     *gitpush.Pusher
 	Sessions *gitrepo.Limiter // keyed by account; Total and PerKey caps
 	HostKey  ssh.Signer
 	Log      *slog.Logger
@@ -55,6 +60,50 @@ type Server struct {
 	// MaxConns and MaxConnsPerHost cap open TCP connections (0: the admin
 	// listener's caps).
 	MaxConns, MaxConnsPerHost int
+	// MaxLifetime ends a connection however active it is (0: 1 hour): an account
+	// disabled, a key revoked or a collaborator removed is never served for
+	// longer than this by a connection that authenticated before.
+	MaxLifetime time.Duration
+
+	mu    sync.Mutex
+	conns map[*sshConn]struct{}
+}
+
+// DefaultMaxLifetime is the longest an SSH connection lives.
+const DefaultMaxLifetime = time.Hour
+
+type sshConn struct {
+	login string
+	conn  ssh.Conn
+	// cancel ends the connection's context, and with it the sessions' git processes.
+	cancel context.CancelFunc
+}
+
+// Disconnect closes every live connection of login. DisableUser calls it (see
+// store.Store.OnUserDisabled), so a disabled account's sessions end with it.
+func (s *Server) Disconnect(login string) {
+	s.mu.Lock()
+	var victims []*sshConn
+	for c := range s.conns {
+		if c.login == login {
+			victims = append(victims, c)
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range victims {
+		c.cancel()
+		c.conn.Close()
+	}
+}
+
+func (s *Server) track(c *sshConn) (untrack func()) {
+	s.mu.Lock()
+	if s.conns == nil {
+		s.conns = map[*sshConn]struct{}{}
+	}
+	s.conns[c] = struct{}{}
+	s.mu.Unlock()
+	return func() { s.mu.Lock(); delete(s.conns, c); s.mu.Unlock() }
 }
 
 func (s *Server) config(ctx context.Context) *ssh.ServerConfig {
@@ -119,9 +168,21 @@ func (s *Server) handle(ctx context.Context, cfg *ssh.ServerConfig, nc net.Conn)
 	}
 	nc.SetDeadline(time.Time{})
 	defer conn.Close()
+	// The connection's own context ends with the server, with the connection's
+	// lifetime and with Disconnect: every session, and the git processes it runs,
+	// end with it, not only the transport.
+	ctx, endConn := context.WithCancel(ctx)
+	defer endConn()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	login := conn.Permissions.Extensions["login"]
+	defer s.track(&sshConn{login: login, conn: conn, cancel: endConn})()
+	life := s.MaxLifetime
+	if life <= 0 {
+		life = DefaultMaxLifetime
+	}
+	lt := time.AfterFunc(life, endConn)
+	defer lt.Stop()
 	go ssh.DiscardRequests(reqs) // global requests, port forwarding among them: all refused
 
 	var active sync.Mutex // one session channel at a time per connection
@@ -210,10 +271,51 @@ func fail(ch ssh.Channel, format string, a ...any) {
 	exit(ch, 1)
 }
 
+// runPush serves git-receive-pack: the push engine decides, in process, and
+// reports refusals to the client in the protocol's own report-status.
+func (s *Server) runPush(ctx context.Context, login string, name gitrepo.Name, ch ssh.Channel) {
+	if s.Push == nil {
+		fail(ch, "%v", ErrPush)
+		return
+	}
+	release, err := s.Sessions.Acquire(login)
+	if err != nil {
+		fail(ch, "%v: try again later", err)
+		return
+	}
+	defer release()
+	ctx, cancel := gitrepo.WithTimeout(ctx, s.RequestTimeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { ch.Close() })
+	defer stop()
+	switch err := s.Push.Serve(ctx, name, login, ch, ch); {
+	case err == nil:
+		exit(ch, 0)
+	case errors.Is(err, gitrepo.ErrNotFound):
+		fail(ch, "%v: %s", err, name)
+	case errors.Is(err, gitpush.ErrDenied):
+		fail(ch, "%v", err)
+	default:
+		s.Log.Info("git push ended", "login", login, "repo", name.String(), "err", err)
+		if ctx.Err() == nil {
+			var pe *gitpush.ProtocolError
+			if errors.As(err, &pe) {
+				fail(ch, "%v", err)
+			} else {
+				fail(ch, "push failed")
+			}
+		}
+	}
+}
+
 func (s *Server) run(ctx context.Context, login, command string, v2 bool, ch ssh.Channel) {
 	name, err := ParseExec(command)
 	if err != nil {
 		fail(ch, "%v", err)
+		return
+	}
+	if ExecService(command) == servReceive {
+		s.runPush(ctx, login, name, ch)
 		return
 	}
 	if !v2 {

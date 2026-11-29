@@ -99,7 +99,10 @@ type Repo struct {
 
 func (r *Repo) env() []string {
 	return []string{"PATH=" + os.Getenv("PATH"), "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
-		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "HOME=" + os.DevNull}
+		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "HOME=" + os.DevNull,
+		// git-replace(1): a refs/replace/* ref would show other content for an
+		// object than what a clone receives.
+		"GIT_NO_REPLACE_OBJECTS=1"}
 }
 
 // run executes git and returns at most limit bytes of its output; truncated says

@@ -80,6 +80,9 @@ type Service struct {
 	PackThreads int
 	// Agent is advertised to clients ("" for gitproto's).
 	Agent string
+	// Collaborator, if set, tells whether login is a collaborator of n: a
+	// collaborator reads a private repository like its owner does.
+	Collaborator func(n Name, login string) bool
 }
 
 // Validate refuses a service that cannot work.
@@ -113,7 +116,8 @@ func (s *Service) Dir(n Name, login string) (string, error) {
 		return "", ErrNotFound
 	}
 	if login == "" || login != n.Owner {
-		if !isFile(filepath.Join(dir, PublicMarker)) {
+		collab := login != "" && s.Collaborator != nil && s.Collaborator(n, login)
+		if !collab && !isFile(filepath.Join(dir, PublicMarker)) {
 			return "", ErrNotFound
 		}
 	}
