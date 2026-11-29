@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -194,6 +195,28 @@ func TestRealPushOfThisRepositoryFitsTheDefaults(t *testing.T) {
 	t.Logf("pack %d bytes, %d inflated, budget %d: %d%% of it", len(pack), measured, DefaultMaxInflatedBytes, measured*100/DefaultMaxInflatedBytes)
 	if measured >= DefaultMaxInflatedBytes/2 {
 		t.Fatalf("this repository takes %d of the %d budget: the limit is too near", measured, DefaultMaxInflatedBytes)
+	}
+}
+
+// The result a LAST delta announces is charged and refused on its own: a 5 MiB
+// blob and then a delta that builds 4 MiB, under a budget of 8 MiB.
+func TestScanPackLastDeltaResultIsCharged(t *testing.T) {
+	lim := PackLimits{MaxObjectBytes: 6 << 20, MaxInflatedBytes: 8 << 20}
+	blob := make([]byte, 5<<20)
+	stream := binary.AppendUvarint(binary.AppendUvarint(nil, 0), 4<<20)
+	var id [20]byte
+	pack := r2Pack(
+		append(packHdr(3, uint64(len(blob))), deflate(blob)...),
+		append(append(packHdr(7, uint64(len(stream))), id[:]...), deflate(stream)...),
+	)
+	_, err := scanPackTotal(bufio.NewReader(bytes.NewReader(pack[12:])), 2, lim)
+	var rf *Refused
+	if !errors.As(err, &rf) || !strings.Contains(rf.Msg, "inflates to more than") {
+		t.Fatalf("got %v", err)
+	}
+	lim.MaxInflatedBytes = 10 << 20
+	if _, err := scanPackTotal(bufio.NewReader(bytes.NewReader(pack[12:])), 2, lim); err != nil {
+		t.Fatalf("under the budget: %v", err)
 	}
 }
 
