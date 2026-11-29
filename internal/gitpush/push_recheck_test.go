@@ -42,7 +42,7 @@ func (c ctxObjects) Refs(context.Context) ([]Ref, string, error) {
 	if c.onRefs != nil {
 		c.onRefs()
 	}
-	return nil, "refs/heads/main", nil
+	return c.fakeObjects.Refs(context.Background())
 }
 
 func (c ctxObjects) Receive(ctx context.Context, pack io.Reader, l PackLimits) (Incoming, error) {
@@ -77,7 +77,7 @@ func create(ref string) *Request {
 }
 
 func applyWith(ctx context.Context, p *Pusher, obj Objects, req *Request) (*Report, error) {
-	return p.apply(ctx, aliceR, "tester", obj, okAccess, "refs/heads/main", nil, req, strings.NewReader(""), Limits{}.withDefaults())
+	return p.apply(ctx, aliceR, "tester", obj, okAccess, "refs/heads/main", listFor(obj, req), req, strings.NewReader(""), Limits{}.withDefaults())
 }
 
 func TestApplyUnderTheLock(t *testing.T) {

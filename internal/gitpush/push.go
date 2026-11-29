@@ -9,8 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"sync"
+	"time"
+	"unicode"
 
 	"github.com/go-vcs/forge/internal/gitrepo"
 	"github.com/go-vcs/forge/internal/store"
@@ -36,6 +39,9 @@ type Limits struct {
 	// caps its single allocations at that figure).
 	MaxObjectBytes   int64
 	MaxInflatedBytes int64
+	// ScanTimeout is the deadline of the scan of one pack (and of reading away a
+	// refused push's pack), however slowly the client sends it (2 minutes).
+	ScanTimeout time.Duration
 	// Namespaces are the ref prefixes a push may create, move or delete (default
 	// refs/heads/ and refs/tags/): refs/replace/, refs/notes/ and the rest change
 	// what readers see and are an operator's choice.
@@ -103,6 +109,30 @@ func New(repos *gitrepo.Service, access AccessReader, lim Limits) *Pusher {
 		Repos: repos, Access: access, Wire: StdWire{}, Limits: lim,
 		Objects: func(dir string) Objects { return &GitObjects{Dir: dir, Git: repos.Git} },
 	}
+}
+
+// lockClearer is implemented by an Objects that can remove the lock files a
+// killed git left behind.
+type lockClearer interface{ ClearStaleLocks() int }
+
+// ClearStaleLocks removes, in every repository under the root, the ref lock
+// files a killed git left, for each repository no push of this process holds. It
+// returns how many it removed. Run it at startup and it finds no holder at all.
+func (p *Pusher) ClearStaleLocks() int {
+	dirs, _ := filepath.Glob(filepath.Join(p.Repos.Root, "*", "*.git"))
+	n := 0
+	for _, dir := range dirs {
+		key := filepath.Base(filepath.Dir(dir)) + "/" + strings.TrimSuffix(filepath.Base(dir), ".git") // gitrepo.Name.String()
+		unlock, err := p.locks.Lock(context.Background(), key)
+		if err != nil {
+			continue
+		}
+		if c, ok := p.Objects(dir).(lockClearer); ok {
+			n += c.ClearStaleLocks()
+		}
+		unlock()
+	}
+	return n
 }
 
 // Locks serializes pushes per repository. A lock that is waited for gives way
@@ -299,10 +329,16 @@ func refPolicy(acc store.RepoAccess, head string, refs []Ref, d *decision, names
 		switch {
 		case !inNamespace(c.Ref, namespaces):
 			d.why[i] = "ref namespace not accepted: only " + strings.Join(namespaces, " ") + " may be pushed"
+		case aliasable(c.Ref):
+			d.why[i] = "ref name holds characters a file system ignores or strips (zero-width, trailing dot or space)"
 		case c.Create() && !isASCII(c.Ref):
 			d.why[i] = "new ref names must be ASCII"
 		case collides && !deleteOfExact:
 			d.why[i] = "ref name collides with an existing ref (case or normalisation)"
+		case !c.Create() && !has[c.Ref]:
+			// Only a name the repository lists is moved or deleted: any other
+			// spelling may still be a file system's alias of a protected ref.
+			d.why[i] = "ref does not exist under this exact name"
 		case c.Delete() && acc.Protects(c.Ref):
 			d.why[i] = "protected ref: deletion refused"
 		case c.Delete() && head != "" && store.FoldRef(c.Ref) == store.FoldRef(head):
@@ -314,6 +350,26 @@ func refPolicy(acc store.RepoAccess, head string, refs []Ref, d *decision, names
 func inNamespace(ref string, namespaces []string) bool {
 	for _, ns := range namespaces {
 		if strings.HasPrefix(ref, ns) && len(ref) > len(ns) {
+			return true
+		}
+	}
+	return false
+}
+
+// aliasable reports a ref name a file system may store in another name's file:
+// a default-ignorable code point (HFS+ skips U+200C, U+200D, U+FEFF and the
+// like when it compares names) or a component that ends in '.' or ' ' (NTFS
+// strips them). git keeps loose refs as files, so such a name can open the file
+// of a protected ref.
+func aliasable(name string) bool {
+	for _, r := range name {
+		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
+			unicode.Is(unicode.Variation_Selector, r) || unicode.Is(unicode.Cc, r) {
+			return true
+		}
+	}
+	for _, comp := range strings.Split(name, "/") {
+		if strings.HasSuffix(comp, ".") || strings.HasSuffix(comp, " ") {
 			return true
 		}
 	}
@@ -395,6 +451,7 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, login string, obj Ob
 		in, err := obj.Receive(ctx, pack, PackLimits{
 			MaxBytes: lim.MaxPackBytes, MaxObjects: lim.MaxObjects,
 			MaxObjectBytes: lim.MaxObjectBytes, MaxInflatedBytes: lim.MaxInflatedBytes,
+			Timeout: lim.ScanTimeout,
 		})
 		if err != nil {
 			var rf *Refused
@@ -412,9 +469,17 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, login string, obj Ob
 		defer in.Abort()
 		inc = in
 	case req.WantsPack:
-		// Every command with a pack was refused, yet the client sends one: read it away, bounded.
-		if _, err := io.Copy(io.Discard, io.LimitReader(pack, lim.MaxPackBytes)); err != nil {
+		// Every command with a pack was refused, yet the client sends one: read it
+		// away. The pack says where it ends, so the answer does not wait for EOF; the
+		// read is bounded in bytes and in time.
+		if err := drainPack(ctx, pack, PackLimits{
+			MaxBytes: lim.MaxPackBytes, MaxObjects: lim.MaxObjects, MaxObjectBytes: lim.MaxObjectBytes,
+			MaxInflatedBytes: lim.MaxInflatedBytes, Timeout: lim.ScanTimeout,
+		}); err != nil {
 			return nil, err
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 	}
 
@@ -437,6 +502,9 @@ func (p *Pusher) apply(ctx context.Context, n gitrepo.Name, login string, obj Ob
 		return nil, fmt.Errorf("waiting for the repository: %w", err)
 	}
 	defer unlock()
+	if c, ok := obj.(lockClearer); ok {
+		c.ClearStaleLocks() // we hold the repository: no holder of ours owns these
+	}
 	acc, err = p.Access.GetRepoAccess(ctx, n.Owner, n.Repo)
 	if err != nil {
 		return nil, fmt.Errorf("reading repository access: %w", err)

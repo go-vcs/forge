@@ -34,6 +34,7 @@ type fakeObjects struct {
 	commitErr error
 	updateMsg map[string]string // ref -> refusal
 
+	listed    []Ref
 	received  bool
 	committed bool
 	aborted   int
@@ -43,7 +44,30 @@ type fakeObjects struct {
 }
 
 func (f *fakeObjects) Refs(context.Context) ([]Ref, string, error) {
-	return nil, "refs/heads/main", nil
+	return f.listed, "refs/heads/main", nil
+}
+
+// setListed makes Refs list refs: the refs a test's update and delete commands
+// act on exist, as they do in a real repository (policy refuses the others).
+func (f *fakeObjects) setListed(refs []Ref) { f.listed = refs }
+
+// existingRefs lists the refs the non-create commands of req act on.
+func existingRefs(req *Request) []Ref {
+	var refs []Ref
+	for _, c := range req.Commands {
+		if !c.Create() {
+			refs = append(refs, Ref{Name: c.Ref, ID: c.Old})
+		}
+	}
+	return refs
+}
+
+func listFor(obj Objects, req *Request) []Ref {
+	refs := existingRefs(req)
+	if s, ok := obj.(interface{ setListed([]Ref) }); ok {
+		s.setListed(refs)
+	}
+	return refs
 }
 
 func (f *fakeObjects) Receive(_ context.Context, pack io.Reader, _ PackLimits) (Incoming, error) {
@@ -92,7 +116,7 @@ func (i fakeIncoming) Abort()        { i.f.aborted++ }
 func (p *Pusher) applyT(ctx context.Context, n gitrepo.Name, obj Objects, acc store.RepoAccess, head string, req *Request, pack io.Reader) (*Report, error) {
 	acc.Collaborators = append(append([]string{}, acc.Collaborators...), "tester")
 	p.Access = fakeAccess{acc: acc}
-	return p.apply(ctx, n, "tester", obj, acc, head, nil, req, pack, Limits{}.withDefaults())
+	return p.apply(ctx, n, "tester", obj, acc, head, listFor(obj, req), req, pack, Limits{}.withDefaults())
 }
 
 func run(t *testing.T, f *fakeObjects, acc store.RepoAccess, req *Request, pack string) (*Report, error, *bytes.Reader) {

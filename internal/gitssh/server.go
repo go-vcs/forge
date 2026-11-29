@@ -75,21 +75,24 @@ const DefaultMaxLifetime = time.Hour
 type sshConn struct {
 	login string
 	conn  ssh.Conn
+	// cancel ends the connection's context, and with it the sessions' git processes.
+	cancel context.CancelFunc
 }
 
 // Disconnect closes every live connection of login. DisableUser calls it (see
 // store.Store.OnUserDisabled), so a disabled account's sessions end with it.
 func (s *Server) Disconnect(login string) {
 	s.mu.Lock()
-	var victims []ssh.Conn
+	var victims []*sshConn
 	for c := range s.conns {
 		if c.login == login {
-			victims = append(victims, c.conn)
+			victims = append(victims, c)
 		}
 	}
 	s.mu.Unlock()
 	for _, c := range victims {
-		c.Close()
+		c.cancel()
+		c.conn.Close()
 	}
 }
 
@@ -165,15 +168,20 @@ func (s *Server) handle(ctx context.Context, cfg *ssh.ServerConfig, nc net.Conn)
 	}
 	nc.SetDeadline(time.Time{})
 	defer conn.Close()
+	// The connection's own context ends with the server, with the connection's
+	// lifetime and with Disconnect: every session, and the git processes it runs,
+	// end with it, not only the transport.
+	ctx, endConn := context.WithCancel(ctx)
+	defer endConn()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	login := conn.Permissions.Extensions["login"]
-	defer s.track(&sshConn{login: login, conn: conn})()
+	defer s.track(&sshConn{login: login, conn: conn, cancel: endConn})()
 	life := s.MaxLifetime
 	if life <= 0 {
 		life = DefaultMaxLifetime
 	}
-	lt := time.AfterFunc(life, func() { conn.Close() })
+	lt := time.AfterFunc(life, endConn)
 	defer lt.Stop()
 	go ssh.DiscardRequests(reqs) // global requests, port forwarding among them: all refused
 

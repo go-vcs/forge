@@ -348,7 +348,7 @@ func TestConcurrentPushesToOneRef(t *testing.T) {
 			defer wg.Done()
 			g := &GitObjects{Dir: f.bare}
 			req := &Request{Commands: []Command{{Ref: "refs/heads/main", Old: f.base, New: tips[i]}}, WantsPack: true}
-			reps[i], errs[i] = p.apply(t.Context(), name, "alice", g, acc, "refs/heads/main", nil, req, bytes.NewReader(packs[i]), Limits{}.withDefaults())
+			reps[i], errs[i] = p.apply(t.Context(), name, "alice", g, acc, "refs/heads/main", []Ref{{Name: "refs/heads/main", ID: f.base}}, req, bytes.NewReader(packs[i]), Limits{}.withDefaults())
 		}()
 	}
 	wg.Wait()

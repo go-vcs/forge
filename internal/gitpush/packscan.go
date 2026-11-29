@@ -7,6 +7,7 @@ package gitpush
 import (
 	"bufio"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -25,42 +26,59 @@ import (
 // connection open to wait for the report is not waited on. It returns *Refused
 // for the pack's faults; the checksum itself is verified by git.
 func scanPack(br *bufio.Reader, count uint32, lim PackLimits) error {
+	_, err := scanPackTotal(br, count, lim)
+	return err
+}
+
+// scanPackTotal is scanPack, and returns the bytes the pack was charged: ONE
+// budget per push, which every inflated byte (an object's, and a delta's own
+// stream) and every delta result is charged to BEFORE the work it pays for.
+func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (uint64, error) {
 	var total uint64
+	charge := func(n uint64) error {
+		total += n // both are bounded by MaxObjectBytes: no overflow
+		if total > uint64(lim.MaxInflatedBytes) {
+			return overTotal(lim)
+		}
+		return nil
+	}
 	for i := uint32(0); i < count; i++ {
 		typ, size, err := readObjectHeader(br)
 		if err != nil {
-			return err
+			return total, err
 		}
 		if size > uint64(lim.MaxObjectBytes) {
-			return &Refused{Msg: fmt.Sprintf("an object announces %d bytes, the limit is %d", size, lim.MaxObjectBytes)}
+			return total, &Refused{Msg: fmt.Sprintf("an object announces %d bytes, the limit is %d", size, lim.MaxObjectBytes)}
+		}
+		if err := charge(size); err != nil { // before the stream is inflated
+			return total, err
 		}
 		switch typ {
 		case 1, 2, 3, 4: // commit, tree, blob, tag
-			total += size
 		case 6: // ofs-delta: a varint offset follows
 			for n := 0; ; n++ {
 				b, err := br.ReadByte()
 				if err != nil {
-					return errTruncated
+					return total, errTruncated
 				}
 				if b&0x80 == 0 {
 					break
 				}
 				if n >= 9 {
-					return &Refused{Msg: "malformed pack: offset too long"}
+					return total, &Refused{Msg: "malformed pack: offset too long"}
 				}
 			}
 		case 7: // ref-delta: the base id follows
 			var id [20]byte
 			if _, err := io.ReadFull(br, id[:]); err != nil {
-				return errTruncated
+				return total, errTruncated
 			}
 		default:
-			return &Refused{Msg: fmt.Sprintf("malformed pack: object type %d", typ)}
+			return total, &Refused{Msg: fmt.Sprintf("malformed pack: object type %d", typ)}
 		}
 		z, err := zlib.NewReader(br)
 		if err != nil {
-			return errBadZlib
+			return total, errBadZlib
 		}
 		cnt := &countReader{r: io.LimitReader(z, int64(size)+1)} // one byte more than announced proves a lie
 		var cerr error
@@ -68,38 +86,71 @@ func scanPack(br *bufio.Reader, count uint32, lim PackLimits) error {
 			// A delta begins with the size of its base and the size of its result.
 			db := bufio.NewReaderSize(cnt, 64)
 			if _, err := binary.ReadUvarint(db); err != nil {
-				return &Refused{Msg: "malformed pack: delta header"}
+				return total, &Refused{Msg: "malformed pack: delta header"}
 			}
 			res, err := binary.ReadUvarint(db)
 			if err != nil {
-				return &Refused{Msg: "malformed pack: delta header"}
+				return total, &Refused{Msg: "malformed pack: delta header"}
 			}
 			if res > uint64(lim.MaxObjectBytes) {
-				return &Refused{Msg: fmt.Sprintf("a delta builds an object of %d bytes, the limit is %d", res, lim.MaxObjectBytes)}
+				return total, &Refused{Msg: fmt.Sprintf("a delta builds an object of %d bytes, the limit is %d", res, lim.MaxObjectBytes)}
 			}
-			total += res
-			if total > uint64(lim.MaxInflatedBytes) {
-				return overTotal(lim)
+			if err := charge(res); err != nil { // the unpacker holds the result
+				return total, err
 			}
 			_, cerr = io.Copy(io.Discard, db)
 		} else {
 			_, cerr = io.Copy(io.Discard, cnt)
 		}
 		if cerr != nil || z.Close() != nil {
-			return errBadZlib
+			return total, errBadZlib
 		}
 		if cnt.n != size {
-			return &Refused{Msg: "malformed pack: an object is not the size it announces"}
-		}
-		if total > uint64(lim.MaxInflatedBytes) {
-			return overTotal(lim)
+			return total, &Refused{Msg: "malformed pack: an object is not the size it announces"}
 		}
 	}
 	var sum [20]byte
 	if _, err := io.ReadFull(br, sum[:]); err != nil {
-		return errTruncated
+		return total, errTruncated
+	}
+	return total, nil
+}
+
+// drainPack reads away the pack of a push every command of which was refused,
+// up to the pack's own trailer, so a client that waits for the report with the
+// connection open gets it without a wait for EOF. It reads at most lim.MaxBytes
+// and for at most lim.Timeout. Whatever is wrong with the pack ends the read
+// without an error (the refusal is already decided); only a failure of the
+// transport itself is returned.
+func drainPack(ctx context.Context, r io.Reader, lim PackLimits) error {
+	sctx, cancel := context.WithTimeout(ctx, lim.scanTimeout())
+	defer cancel()
+	src := &errReader{r: &ctxReader{ctx: sctx, r: r}}
+	br := bufio.NewReaderSize(&countingReader{r: src, left: lim.MaxBytes}, 32<<10)
+	var hdr [12]byte
+	if _, err := io.ReadFull(br, hdr[:]); err == nil && string(hdr[:4]) == "PACK" {
+		if n := binary.BigEndian.Uint32(hdr[8:12]); lim.MaxObjects == 0 || n <= lim.MaxObjects {
+			scanPack(br, n, lim)
+		}
+	}
+	if src.err != nil && src.err != io.EOF && sctx.Err() == nil {
+		return src.err
 	}
 	return nil
+}
+
+// errReader remembers the error its source returned.
+type errReader struct {
+	r   io.Reader
+	err error
+}
+
+func (e *errReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil {
+		e.err = err
+	}
+	return n, err
 }
 
 // readObjectHeader reads the type and size of a pack entry: the type in bits

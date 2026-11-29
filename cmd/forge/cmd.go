@@ -402,12 +402,18 @@ func newSSHServer(c serveConfig, st *store.Store, log *slog.Logger) (*gitssh.Ser
 		a, err := st.GetRepoAccess(context.Background(), n.Owner, n.Repo)
 		return err == nil && a.MayPush(login)
 	}
+	pusher := gitpush.New(repos, st, gitpush.Limits{
+		MaxPackBytes: c.pushMaxPack, MaxObjects: uint32(min(c.pushMaxObjects, math.MaxUint32)),
+	})
+	// A previous run killed mid-push may have left ref lock files: nothing of
+	// this process holds a repository yet.
+	if n := pusher.ClearStaleLocks(); n > 0 {
+		log.Info("removed stale ref lock files", "count", n)
+	}
 	srv := &gitssh.Server{
-		Auth:  st,
-		Repos: repos,
-		Push: gitpush.New(repos, st, gitpush.Limits{
-			MaxPackBytes: c.pushMaxPack, MaxObjects: uint32(min(c.pushMaxObjects, math.MaxUint32)),
-		}),
+		Auth:           st,
+		Repos:          repos,
+		Push:           pusher,
 		Sessions:       &gitrepo.Limiter{Total: c.gitSessions, PerKey: c.gitSessionsPerAccount},
 		HostKey:        hostKey,
 		Log:            log,

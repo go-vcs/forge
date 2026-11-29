@@ -25,6 +25,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 )
 
 // ZeroID is the all-zero object id: "no object" in a command.
@@ -113,6 +114,19 @@ type PackLimits struct {
 	// MaxInflatedBytes bounds the sum of every object's inflated size and every
 	// delta's result size (0: DefaultMaxInflatedBytes).
 	MaxInflatedBytes int64
+	// Timeout is the deadline of the scan of one pack, however slowly the client
+	// sends it (0: DefaultScanTimeout).
+	Timeout time.Duration
+}
+
+// DefaultScanTimeout bounds the scan of one pack.
+const DefaultScanTimeout = 2 * time.Minute
+
+func (l PackLimits) scanTimeout() time.Duration {
+	if l.Timeout <= 0 {
+		return DefaultScanTimeout
+	}
+	return l.Timeout
 }
 
 // Refused is returned by Objects.Receive for a pack the policy refuses (too

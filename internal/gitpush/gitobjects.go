@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -44,6 +46,10 @@ type GitObjects struct {
 	// removed (0 is one hour). A quarantine of a push this process still serves
 	// is never removed, however old.
 	StaleAfter time.Duration
+	// UnpackMaxBytes is the most a pack may be charged (every inflated byte and
+	// delta result) to be unpacked by git unpack-objects, which holds its deltas
+	// in memory; a larger pack goes to index-pack (0: DefaultUnpackMaxBytes).
+	UnpackMaxBytes int64
 	// PackTimeout bounds one git process that builds objects (0: 10 minutes).
 	PackTimeout time.Duration
 	// Log receives what git said about a refused pack: the client is told only
@@ -54,7 +60,47 @@ type GitObjects struct {
 const (
 	incomingPrefix = "incoming-"
 	maxStderr      = 4 << 10
+	// DefaultUnpackMaxBytes is what unpack-objects may be asked to hold.
+	DefaultUnpackMaxBytes = 32 << 20
+	// updateTimeout bounds one update-ref transaction, whatever the request does.
+	updateTimeout = 30 * time.Second
 )
+
+// lockSettle is the age under which a lock file is left alone: a git process
+// that is not ours may be about to remove it.
+var lockSettle = 5 * time.Second
+
+// ClearStaleLocks removes the lock files a killed git left in the repository
+// (refs/**.lock, packed-refs.lock, HEAD.lock) and returns how many. The CALLER
+// must hold the repository: no process of ours may be running git on it, which
+// is what the push lock says. A file younger than lockSettle stays.
+func (g *GitObjects) ClearStaleLocks() int {
+	removed := 0
+	rm := func(path string, d os.DirEntry) {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".lock") {
+			return
+		}
+		if fi, err := d.Info(); err != nil || time.Since(fi.ModTime()) < lockSettle {
+			return
+		}
+		if os.Remove(path) == nil {
+			removed++
+		}
+	}
+	filepath.WalkDir(filepath.Join(g.Dir, "refs"), func(path string, d os.DirEntry, err error) error {
+		if err == nil {
+			rm(path, d)
+		}
+		return nil
+	})
+	for _, f := range []string{"packed-refs.lock", "HEAD.lock"} {
+		p := filepath.Join(g.Dir, f)
+		if d, err := os.Lstat(p); err == nil {
+			rm(p, fs.FileInfoToDirEntry(d))
+		}
+	}
+	return removed
+}
 
 // live holds the quarantines of the pushes this process is serving. One process
 // owns a repositories root (the push locks are in-process too), so the sweep
@@ -144,8 +190,22 @@ func (b *limitedBuf) Write(p []byte) (int, error) {
 // run runs git in the repository and returns its stdout, its trimmed stderr and
 // its error. extraEnv adds to env().
 func (g *GitObjects) run(ctx context.Context, extraEnv []string, stdin io.Reader, stdout io.Writer, args ...string) (stderr string, err error) {
+	return g.runCmd(ctx, false, extraEnv, stdin, stdout, args...)
+}
+
+// runCmd is run; with term, git is ended with SIGTERM (then killed after
+// WaitDelay) so that it removes the lock files it holds: SIGKILL leaves them.
+func (g *GitObjects) runCmd(ctx context.Context, term bool, extraEnv []string, stdin io.Reader, stdout io.Writer, args ...string) (stderr string, err error) {
 	full := append([]string{"--git-dir=" + g.Dir, "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)
 	c := exec.CommandContext(ctx, g.git(), full...)
+	if term {
+		c.Cancel = func() error {
+			if err := c.Process.Signal(syscall.SIGTERM); err != nil {
+				return c.Process.Kill()
+			}
+			return nil
+		}
+	}
 	c.Env = env(extraEnv...)
 	c.Stdout = stdout
 	var eb limitedBuf
@@ -311,13 +371,16 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 		return nil, err
 	}
 	defer file.Close()
-	cr := &countingReader{r: &ctxReader{ctx: ctx, r: pack}, left: lim.MaxBytes - int64(len(hdr))}
+	// The scan has a deadline of its own, whatever the request's.
+	sctx, scancel := context.WithTimeout(ctx, lim.scanTimeout())
+	defer scancel()
+	cr := &countingReader{r: &ctxReader{ctx: sctx, r: pack}, left: lim.MaxBytes - int64(len(hdr))}
 	if _, err := file.Write(hdr[:]); err != nil {
 		return nil, err
 	}
 	tee := &teeCount{r: cr, w: file}
 	br := bufio.NewReaderSize(tee, 32<<10)
-	serr := scanPack(br, n, lim)
+	charged, serr := scanPackTotal(br, n, lim)
 	if cr.over {
 		return nil, &Refused{Msg: fmt.Sprintf("pack exceeds the %d byte limit", lim.MaxBytes)}
 	}
@@ -327,6 +390,9 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if serr != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if sctx.Err() != nil {
+			return nil, &Refused{Msg: "pack not received in time"}
 		}
 		var rf *Refused
 		if errors.As(serr, &rf) {
@@ -346,9 +412,15 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 	if unpackLimit == 0 {
 		unpackLimit = 100
 	}
+	unpackMax := g.UnpackMaxBytes
+	if unpackMax <= 0 {
+		unpackMax = DefaultUnpackMaxBytes
+	}
 	var args []string
 	switch {
-	case n < unpackLimit:
+	// unpack-objects keeps every delta of the pack in memory until its base
+	// arrives: above what it may hold, index-pack, which streams to disk.
+	case n < unpackLimit && charged <= uint64(unpackMax):
 		args = []string{"unpack-objects", "-q"}
 	default:
 		args = []string{"index-pack", "--stdin", "--fix-thin", "--max-input-size=" + strconv.FormatInt(lim.MaxBytes, 10)}
@@ -377,6 +449,18 @@ func (g *GitObjects) Receive(ctx context.Context, pack io.Reader, lim PackLimits
 		// only that the pack was refused.
 		g.log().Info("pack rejected", "repo", g.Dir, "git", firstLine(se))
 		return nil, &Refused{Msg: "pack rejected: invalid or unsafe objects"}
+	}
+	if !g.SkipFsck {
+		if err := g.checkTrees(ctx, q); err != nil {
+			var rf *Refused
+			if errors.As(err, &rf) {
+				return nil, err
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, err
+		}
 	}
 	ok = true
 	return in, nil
@@ -556,12 +640,20 @@ func (g *GitObjects) Update(ctx context.Context, ups []Update, atomic bool) []st
 			}
 		}
 		in.WriteString("prepare\ncommit\n")
-		se, err := g.run(ctx, nil, strings.NewReader(in.String()), io.Discard, "update-ref", "--stdin")
+		if ctx.Err() != nil { // not begun: nothing to undo
+			return "push aborted: " + ctx.Err().Error()
+		}
+		// Once begun the transaction is not the request's to cancel: a SIGKILL
+		// leaves the lock files it holds, and the ref then answers "locked"
+		// forever. It runs on its own short deadline, ended by SIGTERM.
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updateTimeout)
+		defer cancel()
+		se, err := g.runCmd(uctx, true, nil, strings.NewReader(in.String()), io.Discard, "update-ref", "--stdin")
 		if err == nil {
 			return ""
 		}
-		if ctx.Err() != nil {
-			return "push aborted: " + ctx.Err().Error()
+		if uctx.Err() != nil {
+			return "push aborted: " + uctx.Err().Error()
 		}
 		// git's own words name paths and locks: the log keeps them, the client
 		// learns only the cause.
