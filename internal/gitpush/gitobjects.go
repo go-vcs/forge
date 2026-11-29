@@ -52,6 +52,10 @@ type GitObjects struct {
 	UnpackMaxBytes int64
 	// PackTimeout bounds one git process that builds objects (0: 10 minutes).
 	PackTimeout time.Duration
+	// Observe, if set, is called with the arguments and the ProcessState of every
+	// git process this runs once it has ended: a way to measure what git cost
+	// (SysUsage), used by the tests that bound the memory a pack can make it hold.
+	Observe func(args []string, ps *os.ProcessState)
 	// Log receives what git said about a refused pack: the client is told only
 	// that it was refused (nil: slog.Default()).
 	Log *slog.Logger
@@ -232,6 +236,9 @@ func (g *GitObjects) runCmd(ctx context.Context, term bool, extraEnv []string, s
 		}()
 	}
 	err = c.Run()
+	if g.Observe != nil && c.ProcessState != nil {
+		g.Observe(args, c.ProcessState)
+	}
 	return strings.TrimSpace(eb.String()), err
 }
 

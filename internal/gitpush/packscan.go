@@ -33,15 +33,10 @@ func scanPack(br *bufio.Reader, count uint32, lim PackLimits) error {
 // scanPackTotal is scanPack, and returns the bytes the pack was charged: ONE
 // budget per push, which every inflated byte (an object's, and a delta's own
 // stream) and every delta result is charged to BEFORE the work it pays for.
-func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (uint64, error) {
-	var total uint64
-	charge := func(n uint64) error {
-		total += n // both are bounded by MaxObjectBytes: no overflow
-		if total > uint64(lim.MaxInflatedBytes) {
-			return overTotal(lim)
-		}
-		return nil
-	}
+func scanPackTotal(br *bufio.Reader, count uint32, lim PackLimits) (total uint64, _ error) {
+	b := newBudget(lim)
+	defer func() { total = b.spent }()
+	charge := b.charge
 	for i := uint32(0); i < count; i++ {
 		typ, size, err := readObjectHeader(br)
 		if err != nil {
@@ -188,6 +183,26 @@ var (
 	errTruncated = &Refused{Msg: "pack truncated"}
 	errBadZlib   = &Refused{Msg: "malformed pack: bad zlib stream"}
 )
+
+// budget is the ONE byte budget of a push. Every byte a pack makes anything
+// inflate or build (an object's stream, a delta's own stream, a delta's result)
+// is charged to it BEFORE the work it pays for; there is no other counter, and
+// it is made only here, from the push's limits.
+type budget struct {
+	spent, limit uint64
+}
+
+func newBudget(lim PackLimits) *budget {
+	return &budget{limit: uint64(lim.MaxInflatedBytes)}
+}
+
+func (b *budget) charge(n uint64) error {
+	b.spent += n // every n is bounded by MaxObjectBytes before it is charged: no overflow
+	if b.spent > b.limit {
+		return &Refused{Msg: fmt.Sprintf("the pack inflates to more than %d bytes", b.limit)}
+	}
+	return nil
+}
 
 func overTotal(lim PackLimits) error {
 	return &Refused{Msg: fmt.Sprintf("the pack inflates to more than %d bytes", lim.MaxInflatedBytes)}
