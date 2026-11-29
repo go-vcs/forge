@@ -186,6 +186,14 @@ func (e *detEnv) check(pack []byte) (accepted bool) {
 			}
 		}
 	}
+	// On Linux a child's peak RSS starts at the RSS of the process that forked it
+	// (the race detector makes that 135 MiB): what git itself cost is the excess
+	// over a child that does nothing, forked from this very process now.
+	var base int64
+	probe := exec.Command("git", "--version")
+	if probe.Run() == nil {
+		base = int64(peakRSS(probe.ProcessState))
+	}
 	e.mu.Lock()
 	e.rss = 0
 	e.mu.Unlock()
@@ -198,7 +206,7 @@ func (e *detEnv) check(pack []byte) (accepted bool) {
 		}
 	}
 	e.mu.Lock()
-	rss := e.rss
+	rss := e.rss - base
 	e.mu.Unlock()
 	if rss > detRSS {
 		tb.Fatalf("a pack of %d bytes (accepted=%v, measured %d) made a git child hold %d MiB, the bound is %d MiB",
