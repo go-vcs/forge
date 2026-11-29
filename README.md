@@ -9,7 +9,7 @@
 
 Light, secure Git forge: hosting, web UI, admin gRPC, Actions runners via GARM.
 
-Status: milestone 4 (push over SSH; see below). The admin gRPC API and its CLI, read-only `git clone`
+Status: v0.1.0, milestone 4 (push over SSH, see below) complete. The admin gRPC API and its CLI, read-only `git clone`
 and `git fetch` over SSH and smart HTTP (protocol v2), OIDC sign-in through the
 go-authn bridge, and a read-only web UI are implemented. With `--web-listen`
 and `--repos-root` the web listener serves, for each repository the viewer may
@@ -80,22 +80,46 @@ git push ssh://git@forge.example:2222/alice/project.git main
 ```
 
 The owner and the collaborators may push; a reader who is neither gets
-`permission denied`. The policy runs in the forge, with no hook: a protected
-ref (an exact name, or a prefix ending in `/*`) cannot be deleted or rewritten,
-only fast-forwarded; the branch `HEAD` points to cannot be deleted; a branch
-must point to a commit; every object a new tip needs must be present
-(connectivity is checked in a quarantine, so a refused push leaves no object
-behind); an `atomic` push applies all its commands or none. Each ref update is
-a compare-and-swap under a per-repository lock, so two pushes racing on one
-ref cannot both win. Only `refs/heads/*` and `refs/tags/*` can be pushed, new
-ref names must be ASCII, names that differ only by case or Unicode form from an
-existing ref are refused, received objects are checked by git (`--strict`), and
-an SSH connection lasts at most one hour and ends when its account is disabled.
-Bounds, all refused cleanly: 100 commands, 1 KiB ref names
-and 1 MiB of commands per push, `--push-max-pack-bytes` (512 MiB) and
-`--push-max-objects` (1,000,000) per pack (a pack may not inflate to more than
-1 GiB, nor an object or a delta result to more than 100 MiB), plus the session limits of the clone
-path. `git-receive-pack` is not served over HTTP: HTTP here is anonymous and
+`permission denied`. The policy runs in the forge process, with no hook.
+
+What is refused:
+
+- a protected ref (an exact name, or a prefix ending in `/*`) cannot be deleted
+  or rewritten, only fast-forwarded; the branch `HEAD` points to cannot be
+  deleted; a branch must point to a commit;
+- a new ref name that folds (case, Unicode form) to a protected or existing
+  ref, that has a component ending in `.lock` (git holds `refs/heads/main` as
+  `main.lock` while it updates it, and `main.LOCK` is that file on a
+  case-insensitive file system), that holds a default-ignorable code point
+  (U+200C, U+200D, U+FEFF and the like) or that is not ASCII; deleting an
+  existing ref of that kind stays allowed;
+- a ref outside `refs/heads/*` and `refs/tags/*`;
+- an object a new tip needs that is missing (connectivity is checked in a
+  quarantine, so a refused push leaves no object behind), and a tree entry with
+  a backslash in its name; received objects are also checked by git (`--strict`).
+
+An `atomic` push applies all its commands or none. Each ref update is a
+compare-and-swap under a per-repository lock, so two pushes racing on one ref
+cannot both win. An SSH connection lasts at most one hour and ends when its
+account is disabled.
+
+Bounds, all refused cleanly. Per push: 100 commands, 1 KiB ref names and 1 MiB
+of commands. Per pack: `--push-max-pack-bytes` (512 MiB) and
+`--push-max-objects` (1,000,000). One byte budget per push charges every
+inflated byte: 1 GiB in total, 100 MiB for one object or one delta result.
+Delta streams are charged for what they produce, and the bases of a thin pack
+are charged twice their size (read from the repository before git unpacks
+anything). At start the forge removes the stale ref lock files a killed git
+left in the repositories it serves. The session limits of the clone path also
+apply.
+
+Not done yet: there is no global cap across concurrent pushes (each push is
+bounded, 64 at once at the defaults are not); flooding a push with absent
+thin-pack bases costs about 28 s of CPU per million ids; the tree check has no
+deadline of its own. The list is in
+[forge#26](https://github.com/go-vcs/forge/pull/26).
+
+`git-receive-pack` is not served over HTTP: HTTP here is anonymous and
 read-only, and a push needs an account, so the answer names SSH. The access
 data is administered through the admin API ([docs/admin-api.md](docs/admin-api.md)).
 The host key is read from `--ssh-host-key` or the systemd credential
