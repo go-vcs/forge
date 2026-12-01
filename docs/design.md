@@ -108,8 +108,11 @@ registration the runner authenticates each call with its UUID and token headers.
 
 What the forge does differently from Gitea:
 
-- a registration token is **single-use**, short-lived and bound to one runner
-  name;
+- a registration token is **single-use**, short-lived and scoped to one
+  repository or organization; it is not bound to a runner name (the runner
+  chooses its name when it registers), and the retry of a lost response with
+  the same token and name within 60 s answers with the same runner and a new
+  runner token;
 - a job's token (task context `token`) is scoped to its repository and job and
   revoked when the job ends;
 - secrets are never sent to runs triggered from forks;
