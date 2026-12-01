@@ -109,10 +109,20 @@ registration the runner authenticates each call with its UUID and token headers.
 What the forge does differently from Gitea:
 
 - a registration token is **single-use**, short-lived and scoped to one
-  repository or organization; it is not bound to a runner name (the runner
-  chooses its name when it registers), and the retry of a lost response with
-  the same token and name within 60 s answers with the same runner and a new
-  runner token;
+  repository or organization. It is not bound to a runner name: the runner
+  chooses its name when it registers, and a different name on an
+  already-used token is refused. An administrator can revoke an unused token.
+- a lost Register response can be retried with the same token and the same
+  name within 60 s. The retry returns the same runner (id, uuid, name) and a
+  **new** runner token. The first runner token then fails closed. Labels and
+  version sent on a retry are ignored, and the first request's values are
+  kept. The retry is refused once the runner has declared, after it is
+  revoked, ends its task or is reclaimed, and after the 60 s window;
+- runners are **ephemeral** unless an administrator opts in to persistent ones.
+  A runner that registers but never declares is reclaimed after one hour;
+- Register is rate-limited per scope. Only a request that passes every check
+  (token, fields, single use) is charged, so an unauthenticated client cannot
+  starve another scope's registrations;
 - a job's token (task context `token`) is scoped to its repository and job and
   revoked when the job ends;
 - secrets are never sent to runs triggered from forks;
